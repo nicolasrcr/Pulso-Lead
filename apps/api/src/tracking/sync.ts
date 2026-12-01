@@ -59,22 +59,33 @@ export async function syncTrackingAll(pool: pg.Pool, d: SyncDeps): Promise<SyncR
           and s.shipping_status not in ('entregue','entregue_caixa','devolvido','retornado_reverso','perdido','roubado','cancelado','etiqueta_cancelada','apreendido')
           and (o.tracking_polled_at is null or o.tracking_polled_at < now() - make_interval(secs => $2))
         order by o.tracking_polled_at nulls first limit $3`, [p.id, d.minIntervalSec ?? 300, d.batch ?? 50])).rows as { id: string; tracking_code: string; carrier_account_id: string | null }[]);
-    for (const o of due) {
-      out.polled++;
+    // Agrupa por conta: uma consulta de até 30 códigos por conta quando o adaptador suporta trackMany.
+    const byAccount = new Map<string, typeof due>();
+    for (const o of due) { const k = o.carrier_account_id ?? ""; byAccount.set(k, [...(byAccount.get(k) ?? []), o]); }
+    for (const [acc, orders] of byAccount) {
       let adapter: CarrierAdapter | null = null;
+      let batch: Map<string, Awaited<ReturnType<CarrierAdapter["track"]>>> | null = null;
+      let batchError: Error | null = null;
       try {
         // Credenciais e HTTP fora da transação de escrita: a chamada externa não segura lock.
-        adapter = (await tx(pool, { userId: d.systemUserId, projectId: p.id }, (c) => d.carriers(c, p.id, o.carrier_account_id)))?.adapter ?? null;
+        adapter = (await tx(pool, { userId: d.systemUserId, projectId: p.id }, (c) => d.carriers(c, p.id, acc || null)))?.adapter ?? null;
         if (!adapter) throw new Error("sem conta de transportadora ativa");
-        const events = await adapter.track(o.tracking_code);
-        out.applied += await tx(pool, { userId: d.systemUserId, projectId: p.id }, async (c) => {
-          const r = await applyCarrierEvents(c, o.id, d.systemUserId, events);
-          await c.query("update orders set tracking_polled_at = now() where id = $1", [o.id]);
-          return r.applied;
-        });
-      } catch (e) {
-        out.errors++;
-        await tx(pool, { userId: d.systemUserId, projectId: p.id }, (c) => c.query("update orders set tracking_polled_at = now(), tracking_sync_error = $2 where id = $1", [o.id, (e as Error).message.slice(0, 300)]));
+        if (adapter.trackMany) batch = await adapter.trackMany(orders.map((o) => o.tracking_code));
+      } catch (e) { batchError = e as Error; }
+      for (const o of orders) {
+        out.polled++;
+        try {
+          if (batchError) throw batchError;
+          const events = batch ? (batch.get(o.tracking_code) ?? []) : await adapter!.track(o.tracking_code);
+          out.applied += await tx(pool, { userId: d.systemUserId, projectId: p.id }, async (c) => {
+            const r = await applyCarrierEvents(c, o.id, d.systemUserId, events);
+            await c.query("update orders set tracking_polled_at = now(), tracking_sync_error = null where id = $1", [o.id]);
+            return r.applied;
+          });
+        } catch (e) {
+          out.errors++;
+          await tx(pool, { userId: d.systemUserId, projectId: p.id }, (c) => c.query("update orders set tracking_polled_at = now(), tracking_sync_error = $2 where id = $1", [o.id, (e as Error).message.slice(0, 300)]));
+        }
       }
     }
   }

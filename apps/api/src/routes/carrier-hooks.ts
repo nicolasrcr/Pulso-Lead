@@ -58,6 +58,50 @@ export function registerCarrierHookRoutes(app: FastifyInstance, pool: pg.Pool, a
     return { subscribed: accepted.includes(code) };
   });
 
+  // ---- Cotação de frete/prazo (checkFreight). Origem opcional: a J&T usa a do remetente cadastrado. ----
+  app.post<{ Body: { destinationZip?: string; originZip?: string; weightGrams?: number } }>("/v1/shipping/quote", { preHandler: authenticate }, async (req, reply) => {
+    const ctx = as(req); const b = req.body ?? {};
+    if (typeof b.destinationZip !== "string" || !Number.isFinite(b.weightGrams) || (b.weightGrams as number) <= 0) return reply.code(400).send({ error: "invalid_quote" });
+    const adapter = await tx(pool, ctx, async (c) => {
+      need(await granteeIn(c, ctx.userId, ctx.projectId), "orders.edit", "orders.read_all");
+      const car = await d.carriers(c, ctx.projectId);
+      if (!car) throw new HttpError(409, "no_carrier");
+      return car.adapter;
+    });
+    try {
+      const q = await adapter.quote({ origin: { zip: b.originZip ?? "", uf: "" }, destination: { zip: b.destinationZip, uf: "" }, parcel: { weightGrams: b.weightGrams as number, lengthCm: 1, widthCm: 1, heightCm: 1 } });
+      return { carrier: "jt", priceCents: q.priceCents, etaDays: q.etaDays };
+    } catch (e) {
+      const m = (e as Error).message;
+      return reply.code(/inválido|fora do intervalo/.test(m) ? 400 : 502).send({ error: "carrier_quote_failed", message: m });
+    }
+  });
+
+  // ---- Cancelamento do envio (cancelOrder): só antes da coleta; depois marca o eixo de transporte como etiqueta_cancelada ----
+  app.post<{ Params: { id: string } }>("/v1/orders/:id/shipment/cancel", { preHandler: authenticate }, async (req, reply) => {
+    const ctx = as(req);
+    if (!UUID_RE.test(req.params.id)) return reply.code(400).send({ error: "invalid_order" });
+    const { adapter, code } = await tx(pool, ctx, async (c) => {
+      need(await granteeIn(c, ctx.userId, ctx.projectId), "orders.edit");
+      const o = (await c.query("select o.tracking_code, o.carrier_account_id, s.shipping_status from orders o join order_status s on s.order_id = o.id where o.id = $1", [req.params.id])).rows[0] as { tracking_code: string | null; carrier_account_id: string | null; shipping_status: string } | undefined;
+      if (!o) throw new HttpError(404, "not_found");
+      if (!o.tracking_code) throw new HttpError(409, "no_tracking");
+      if (o.shipping_status !== "aguardando_coleta") throw new HttpError(409, "not_cancellable");
+      const car = await d.carriers(c, ctx.projectId, o.carrier_account_id);
+      if (!car) throw new HttpError(409, "no_carrier");
+      return { adapter: car.adapter, code: o.tracking_code };
+    });
+    // O txlogisticId vem do id do pedido: a fábrica só consulta o banco dentro da transação que a criou.
+    (adapter as { rememberShipment?: (code: string, orderId: string) => void }).rememberShipment?.(code, req.params.id);
+    try { await adapter.cancel(code); }
+    catch (e) { return reply.code(422).send({ error: "carrier_cancel_failed", message: (e as Error).message }); }
+    await tx(pool, ctx, async (c) => {
+      await applyCarrierEvents(c, req.params.id, ctx.userId, [{ status: "etiqueta_cancelada", occurredAt: new Date() }]);
+      await audit(c, ctx.userId, ctx.projectId, "carrier.shipment_cancel", "order", req.params.id, { trackingCode: code });
+    });
+    return { cancelled: true };
+  });
+
   // ---- Público: pushes da J&T. Assinatura inválida = 401 e NADA é gravado. Corpo: application/x-www-form-urlencoded. ----
   void app.register(async (scope) => {
     scope.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string", bodyLimit: 1_000_000 }, (_req, body, done) => done(null, body));

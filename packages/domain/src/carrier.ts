@@ -24,6 +24,8 @@ export interface CarrierAdapter {
   createShipment(input: ShipmentInput): Promise<Shipment>;
   cancel(trackingCode: string): Promise<{ cancelled: boolean }>;
   track(trackingCode: string): Promise<CarrierEvent[]>;
+  /** Rastreio em lote (opcional): uma consulta para vários códigos. Devolve os eventos por código. */
+  trackMany?(trackingCodes: string[]): Promise<Map<string, CarrierEvent[]>>;
   /** Baixa o PDF da etiqueta de um envio já criado. */
   getLabel(trackingCode: string): Promise<Label>;
   /** Traduz o código nativo da transportadora para o status canônico. Nunca vaza código nativo para o domínio. */

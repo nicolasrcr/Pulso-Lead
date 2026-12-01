@@ -5,6 +5,7 @@ import { buildApp } from "../src/app";
 import type { JtTransport } from "@pulso/carriers";
 import { makeSecretBox } from "../src/webhooks/secret-box";
 import { makeCarrierFactory } from "../src/carriers";
+import { syncTrackingAll } from "../src/tracking/sync";
 import { uniq } from "./helpers";
 
 const ADMIN = process.env.TEST_ADMIN_DATABASE_URL;
@@ -18,11 +19,17 @@ run("API — J&T completa: etiqueta PDF, assinatura de rastreio e pushes de stat
   let admin: pg.Pool, pool: pg.Pool, app: ReturnType<typeof buildApp>;
   let org: string, p1: string, p2: string, sys: string, plan: string, accountId: string, orderId: string, billCode: string;
   interface H { id: string; headers: Record<string, string> }
-  let boss: H, boss2: H, subscribed: string[] = [];
+  let boss: H, boss2: H, subscribed: string[] = [], seq = 0, traceCalls: string[][] = [], cancelled: string[] = [];
   const creds = { customerCode: "CC", password: "SENHA", apiAccount: "AA-10", privateKey: "CHAVE-PRIVADA-10", env: "homolog",
     sender: { name: "R", company: "E", postCode: "70000000", taxNumber: "62333509000103", phone: "61999999999", prov: "DF", city: "BRASILIA", area: "ASA SUL", street: "RUA X", streetNumber: "1" } };
   const transport: JtTransport = async (req) => {
-    if (req.url.endsWith("/addOrder")) return { status: 200, json: { code: "1", data: { orderList: [{ billCode: "JTP10000001" }] } } };
+    if (req.url.endsWith("/addOrder")) return { status: 200, json: { code: "1", data: { orderList: [{ billCode: `JTP1000000${++seq}` }] } } };
+    if (req.url.endsWith("/getComCostAndTime")) return { status: 200, json: { code: "1", data: { cost: "18.90", aging: "3" } } };
+    if (req.url.endsWith("/cancelOrder")) { cancelled.push(JSON.parse(new URLSearchParams(req.body).get("bizContent")!).txlogisticId); return { status: 200, json: { code: "1" } }; }
+    if (req.url.endsWith("/logistics/trace")) {
+      const codes = (JSON.parse(new URLSearchParams(req.body).get("bizContent")!).billCodes as string).split(","); traceCalls.push(codes);
+      return { status: 200, json: { code: "1", data: codes.map((billCode) => ({ billCode, details: [{ scanTime: new Date(Date.now() - 2 * 3_600_000).toISOString().slice(0, 19).replace("T", " "), scanType: "coleta", scanCode: 10 }] })) } };
+    }
     if (req.url.endsWith("/printOrder")) return { status: 200, json: { code: "1", data: { billCode: "JTP10000001", base64EncodeContent: PDF.toString("base64") } } };
     if (req.url.endsWith("/trace/subscribe")) { subscribed = JSON.parse(new URLSearchParams(req.body).get("bizContent")!).list.map((x: any) => x.waybillCode); return { status: 200, json: { code: "1", data: { successWaybillCodes: subscribed } } }; }
     return { status: 200, json: { code: "1" } };
@@ -71,7 +78,10 @@ run("API — J&T completa: etiqueta PDF, assinatura de rastreio e pushes de stat
     expect(ship.statusCode).toBe(201);
     billCode = ship.json().trackingCode;
   });
-  afterAll(async () => { await pool.end(); await admin.end(); await app.close(); });
+  afterAll(async () => {
+    // O job de rastreio é global: não deixe pedidos em andamento para os outros arquivos de teste.
+    await admin.query("update order_status set shipping_status = 'entregue' where project_id = any($1) and shipping_status not in ('entregue','etiqueta_cancelada')", [[p1, p2]]);
+    await pool.end(); await admin.end(); await app.close(); });
 
   it("etiqueta: devolve o PDF da J&T; outro projeto não enxerga; código inválido = 400", async () => {
     const r = await get(boss, `/v1/labels/${billCode}.pdf`);
@@ -151,6 +161,46 @@ run("API — J&T completa: etiqueta PDF, assinatura de rastreio e pushes de stat
     });
     it("assinatura inválida = 401", async () => {
       expect((await push("status", { txlogisticId: "x", jtOrderId: "1", scanType: "Coletado", time: at(1) }, { digest: "ZmFsc28=" })).statusCode).toBe(401);
+    });
+  });
+
+  describe("cotação, cancelamento, assinatura automática e rastreio em lote", () => {
+    const newShipped = async () => {
+      const o = (await post(boss, "/v1/orders", { planId: plan, customer: { name: "Cli", cpf: "52998224725", phone: "61999991234", address: { zip: "01001-000", uf: "SP", city: "SAO PAULO", street: "PRACA SE", number: "1", district: "SE" } } })).json().id as string;
+      const r = await post(boss, `/v1/orders/${o}/shipment`, { parcel: { weightGrams: 800, lengthCm: 20, widthCm: 15, heightCm: 10 }, invoice: { number: "1", series: "1", accessKey: "0".repeat(44), issuedAt: "2026-11-01 10:00:00", issuerTaxId: "62333509000103" } });
+      expect(r.statusCode).toBe(201);
+      return { id: o, code: r.json().trackingCode as string };
+    };
+    const st = async (id: string) => (await admin.query("select shipping_status from order_status where order_id = $1", [id])).rows[0].shipping_status as string;
+
+    it("cotação: preço em centavos e prazo; CEP inválido = 400; outro projeto sem conta = 409", async () => {
+      const r = await post(boss, "/v1/shipping/quote", { destinationZip: "01001-000", weightGrams: 800 });
+      expect(r.json()).toEqual({ carrier: "jt", priceCents: 1890, etaDays: 3 });
+      expect((await post(boss, "/v1/shipping/quote", { destinationZip: "123", weightGrams: 800 })).statusCode).toBe(400);
+      expect((await post(boss, "/v1/shipping/quote", { weightGrams: 800 })).statusCode).toBe(400);
+      expect((await post(boss2, "/v1/shipping/quote", { destinationZip: "01001000", weightGrams: 800 })).statusCode).toBe(409);
+    });
+    it("envio assina o rastreio automaticamente; cancelamento só antes da coleta", async () => {
+      const a = await newShipped();
+      expect(subscribed).toEqual([a.code]);
+      expect(await st(a.id)).toBe("aguardando_coleta");
+      expect((await post(boss2, `/v1/orders/${a.id}/shipment/cancel`)).statusCode).toBe(404);
+      const r = await post(boss, `/v1/orders/${a.id}/shipment/cancel`);
+      expect(r.json()).toEqual({ cancelled: true });
+      expect(cancelled).toContain(`PL-${a.id}`);
+      expect(await st(a.id)).toBe("etiqueta_cancelada");
+      expect((await post(boss, `/v1/orders/${a.id}/shipment/cancel`)).statusCode).toBe(409);
+      expect((await post(boss, `/v1/orders/${orderId}/shipment/cancel`)).statusCode).toBe(409); // já entregue
+    });
+    it("job de rastreio consulta os pedidos da mesma conta em UMA chamada e aplica os eventos", async () => {
+      const a = await newShipped(), b = await newShipped();
+      traceCalls = [];
+      await syncTrackingAll(pool, { systemUserId: sys, carriers: makeCarrierFactory(box, { labelBaseUrl: "https://app.exemplo.com/labels", transport }) });
+      const mine = traceCalls.filter((c) => c.includes(a.code) || c.includes(b.code));
+      expect(mine).toHaveLength(1);
+      expect(mine[0]).toEqual(expect.arrayContaining([a.code, b.code]));
+      expect(await st(a.id)).toBe("coletado");
+      expect(await st(b.id)).toBe("coletado");
     });
   });
 });

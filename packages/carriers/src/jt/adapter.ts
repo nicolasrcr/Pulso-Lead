@@ -91,6 +91,28 @@ export class JtAdapter implements CarrierAdapter {
     return { trackingCode: code, labelUrl: `${this.o.labelBaseUrl.replace(/\/$/, "")}/${encodeURIComponent(code)}.pdf` };
   }
 
+  /** Até 30 códigos por consulta (limite do trace). Códigos sem resposta voltam com lista vazia. */
+  async trackMany(trackingCodes: string[]): Promise<Map<string, CarrierEvent[]>> {
+    const out = new Map<string, CarrierEvent[]>(trackingCodes.map((c) => [c, []]));
+    for (let k = 0; k < trackingCodes.length; k += 30) {
+      const chunk = trackingCodes.slice(k, k + 30);
+      const j = await this.call(this.o.paths?.trackingQuery ?? JT_PATHS.trackingQuery, buildTrace(this.o.credentials, chunk));
+      const rows = (Array.isArray(j.data) ? j.data : j.data ? [j.data] : []) as Obj[];
+      for (const row of rows) {
+        // Consulta de 1 código: aceita resposta sem billCode (a ligação é inequívoca).
+        const code = String(row.billCode ?? (chunk.length === 1 ? chunk[0] : ""));
+        if (!out.has(code)) continue;
+        const details = (row.details ?? []) as Obj[];
+        out.set(code, details
+          .map((d) => this.normalizeEvent({ code: jtRawCode(d), occurredAt: parseJtTime(d.scanTime), trackingCode: code }))
+          .filter((e) => !Number.isNaN(e.occurredAt.getTime()))
+          .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime()));
+      }
+    }
+    return out;
+  }
+  /** Registra o txlogisticId do envio (prefixo + id do pedido) para cancelar sem depender de consulta ao banco. */
+  rememberShipment(trackingCode: string, orderId: string): void { this.tx.set(trackingCode, `${this.o.txPrefix ?? "PL-"}${orderId}`); }
   async cancel(trackingCode: string): Promise<{ cancelled: boolean }> {
     if (this.cancelled.has(trackingCode)) return { cancelled: false };
     const txId = this.tx.get(trackingCode) ?? (await this.o.resolveTxId?.(trackingCode));

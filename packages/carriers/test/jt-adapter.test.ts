@@ -153,3 +153,24 @@ describe("JtAdapter — protocolo", () => {
     expect(log2).toHaveLength(3);
   });
 });
+
+describe("JtAdapter.trackMany", () => {
+  const batchTransport = (log: JtRequest[]): JtTransport => async (req) => {
+    log.push(req);
+    const codes = (JSON.parse(new URLSearchParams(req.body).get("bizContent")!).billCodes as string).split(",");
+    // JTX não volta na resposta: deve sair com lista vazia, sem derrubar o lote.
+    return { status: 200, json: { code: "1", data: codes.filter((c) => c !== "JTX").map((billCode) => ({ billCode, details: [{ scanCode: 100, scanType: "Entrega", scanTime: "2026-11-03 09:00:00" }] })) } };
+  };
+  it("agrupa em consultas de no máximo 30 códigos e mapeia os eventos por código", async () => {
+    const log: JtRequest[] = [];
+    const a = new JtAdapter({ credentials: cred, sender, env: "homolog", transport: batchTransport(log), labelBaseUrl: "https://x.test" });
+    const codes = Array.from({ length: 65 }, (_, i) => `JT${i}`); codes[3] = "JTX";
+    const m = await a.trackMany(codes);
+    expect(log).toHaveLength(3);
+    expect(JSON.parse(new URLSearchParams(log[0]!.body).get("bizContent")!).billCodes.split(",")).toHaveLength(30);
+    expect(m.size).toBe(65);
+    expect(m.get("JT0")![0]!.status).toBe("entregue");
+    expect(m.get("JTX")).toEqual([]);
+  });
+});
+
