@@ -10,7 +10,8 @@
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
-    "lint:sql": "node scripts/check-migrations.js"
+    "lint:sql": "node scripts/check-migrations.js",
+    "build:function": "node scripts/build-function.js"
   },
   "devDependencies": {
     "typescript": "^5.7.0",

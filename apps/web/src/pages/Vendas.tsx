@@ -1,3 +1,4 @@
+import { publicApiUrl } from "../api";
 import { useState } from "react";
 import { ActionMsg, Badge, Button, Card, Field, fmtDate, humanize, Input, Notice, Select, SecretOnce, Table, useAction, useLoad } from "../ui";
 import type { PageProps } from "./types";
@@ -29,7 +30,7 @@ export function Vendas({ api, projectId }: PageProps) {
         </form>
         {con.data?.approvedProviders && !con.data.approvedProviders.includes(provider) && <Notice>Este provedor aguarda homologação.</Notice>}
         <ActionMsg msg={a1.msg} />
-        {secret && <><p>URL do webhook (cole na plataforma): <code style={{ wordBreak: "break-all" }}>{`${location.origin}${secret.path}`}</code></p>
+        {secret && <><p>URL do webhook (cole na plataforma): <code style={{ wordBreak: "break-all" }}>{publicApiUrl(secret.path, import.meta.env.VITE_API_URL, location.origin)}</code></p>
           <SecretOnce label="Segredo do conector" value={secret.secret} onClose={() => setSecret(null)} /></>}
       </Card>
       <Card title="Vincular produto externo a um plano">

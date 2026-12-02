@@ -3,10 +3,6 @@ main = "src/worker.js"
 compatibility_date = "2026-11-01"
 
 [vars]
+API_BASE = "https://nifuwnwrpcvhiyzlokff.supabase.co/functions/v1/api"
 BRAND_NAME = "Rastreio"                # white-label por domínio/rota
 BRAND_COLOR = "#4338CA"
-
-# Liga o rastreio ao Worker da API sem URL pública.
-[[services]]
-binding = "API"
-service = "pulso-lead-homolog"

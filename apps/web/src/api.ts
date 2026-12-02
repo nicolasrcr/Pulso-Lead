@@ -21,6 +21,9 @@ export interface Dashboard {
   byProject: (DashSummary & { projectId: string; name: string; refreshedAt: string | null; stale: boolean })[];
 }
 
+/** Endereço externo de uma rota da API: a base configurada (Edge Function) ou, sem ela, a própria origem. */
+export const publicApiUrl = (path: string, base: string | undefined, origin: string) => `${base || origin}${path}`;
+
 export function createApiClient(o: ApiOptions) {
   const doFetch = o.fetch ?? fetch;
   let projectId: string | null = null;

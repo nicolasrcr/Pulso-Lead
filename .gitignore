@@ -7,3 +7,5 @@ dist/
 coverage/
 *.log
 .wrangler/
+!apps/web/.env.production
+supabase/functions/api/index.js

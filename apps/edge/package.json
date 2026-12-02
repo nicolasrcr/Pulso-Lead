@@ -3,7 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "deploy": "pnpm --filter @pulso/web build && wrangler deploy", "dev": "wrangler dev" },
-  "dependencies": { "@pulso/api": "workspace:*", "pg": "^8.13.0" },
-  "devDependencies": { "wrangler": "^4.0.0" }
+  "scripts": {
+    "deploy": "pnpm --filter @pulso/web build && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "@pulso/web": "workspace:*"
+  }
 }

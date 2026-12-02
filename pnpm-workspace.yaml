@@ -2,6 +2,3 @@ packages:
   - apps/*
   - packages/*
   - workers/*
-
-patchedDependencies:
-  find-my-way@9.10.2: patches/find-my-way@9.10.2.patch

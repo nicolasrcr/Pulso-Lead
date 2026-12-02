@@ -1,0 +1,6 @@
+project_id = "nifuwnwrpcvhiyzlokff"
+
+# A função valida o próprio token de sessão; /sync usa CRON_SECRET; hooks validam assinatura.
+[functions.api]
+verify_jwt = false
+entrypoint = "./functions/api/index.js"
