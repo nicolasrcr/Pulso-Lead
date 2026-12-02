@@ -1,5 +1,5 @@
 // Worker público de rastreio (white-label). Sem estado e sem PII: só consulta GET /v1/track/:code da API.
-// A API é alcançada pelo service binding "API"; sem ele, pela variável API_BASE. BRAND_NAME e BRAND_COLOR (hex) são opcionais.
+// A API é a Edge Function `api` do Supabase (variável API_BASE). BRAND_NAME e BRAND_COLOR (hex) são opcionais.
 // Não usa credenciais de nenhum tipo.
 import { darkColors, jtLogoDataUri, tokens } from "@pulso/ui";
 
@@ -46,8 +46,8 @@ export default {
     const brand = env.BRAND_NAME ?? "Rastreio", color = env.BRAND_COLOR;
     const notFound = () => html(shell(brand, safeColor(color), message("Código de rastreio não encontrado.")), 404, { "cache-control": "no-store" });
     if (!/^[A-Za-z0-9-]{4,60}$/.test(code)) return notFound();
-    const doFetch = env.API ? env.API.fetch.bind(env.API) : (env.fetch ?? fetch);
-    const base = env.API ? "https://api.interno" : env.API_BASE;
+    const doFetch = env.fetch ?? fetch;
+    const base = env.API_BASE;
     if (!base) return html(shell(brand, safeColor(color), message("Serviço indisponível. Tente novamente em instantes.")), 503, { "cache-control": "no-store" });
     const ip = req.headers.get("cf-connecting-ip"); // mantém o limite de taxa por visitante
     let r;

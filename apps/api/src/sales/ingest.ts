@@ -6,7 +6,7 @@ import type { CpfVault } from "../auth/cpf-vault.ts";
 import { mapSale, type Provider } from "./mappers.ts";
 import { processSaleEvent } from "./processor.ts";
 
-/** Caminho único de entrada de venda (URL pública e worker de ingestão): mesma chave de idempotência nos dois. */
+/** Entrada de venda: grava o evento cru uma única vez e processa. */
 export async function ingestSale(pool: pg.Pool, d: { vault: CpfVault; systemUserId: string }, projectId: string, provider: Provider, payload: unknown, fallbackEventId?: string) {
   const eventId = mapSale(provider, payload)?.eventId ?? fallbackEventId ?? `raw:${createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 40)}`;
   return tx(pool, { userId: d.systemUserId, projectId }, async (c) => {

@@ -804,7 +804,7 @@ Pulso-Lead/
   apps/web/                         # Vite + React
   apps/tracking/                    # Worker público de rastreio
   apps/api/                         # API Node/TS (NestJS ou Fastify): domínio, tenancy, templates
-  workers/webhook-ingest/           # Worker de ingestão (.js)
+  supabase/functions/api/           # Edge Function única (API), gerada de apps/api
   workers/jobs/                     # Workers BullMQ (rastreio, cobrança, webhooks de saída)
   packages/templates/               # templates de atividade (JSON versionado + schema)
   packages/domain/                  # máquinas de estado puras + testes
