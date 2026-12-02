@@ -197,6 +197,30 @@ run("API — Fase 3: conectores de venda, transportadora J&T (mock), rastreio", 
       expect(r.errors).toBeGreaterThanOrEqual(1);
       expect((await admin.query("select tracking_sync_error from orders where id = $1", [o])).rows[0].tracking_sync_error).toMatch(/999/);
     });
+    it("rastreio roda em paralelo (até `concurrency`) e a falha de um pedido não afeta os outros", async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < 6; i++) { const o = await mkOrder(); await post(boss, `/v1/orders/${o}/shipment`, body); ids.push(o); }
+      const codes = Object.fromEntries((await admin.query("select id, tracking_code from orders where id = any($1::uuid[])", [ids])).rows.map((r) => [r.id, r.tracking_code as string]));
+      const bad = ids[2]!;
+      let running = 0, peak = 0;
+      const slow: JtTransport = async (req) => {
+        if (!req.url.endsWith("/logistics/trace")) return transport(req);
+        running++; peak = Math.max(peak, running);
+        try {
+          await new Promise((r) => setTimeout(r, 40));
+          if (new URLSearchParams(req.body).get("bizContent")!.includes(codes[bad]!)) throw new Error("J&T fora do ar");
+          return { status: 200, json: { code: "1", data: [{ details: [] }] } };
+        } finally { running--; }
+      };
+      const r = await syncTrackingAll(pool, { systemUserId: sys, carriers: makeCarrierFactory(box, { labelBaseUrl: "https://x.test", transport: slow }), minIntervalSec: 0, concurrency: 3 });
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThanOrEqual(3);
+      expect(r.errors).toBeGreaterThanOrEqual(1);
+      const rows = (await admin.query("select id, tracking_sync_error, tracking_polled_at from orders where id = any($1::uuid[])", [ids])).rows;
+      const by = Object.fromEntries(rows.map((x) => [x.id, x]));
+      expect(by[bad].tracking_sync_error).toMatch(/fora do ar/);
+      for (const id of ids.filter((x) => x !== bad)) { expect(by[id].tracking_sync_error).toBeNull(); expect(by[id].tracking_polled_at).not.toBeNull(); }
+    });
     it("pathTo cobre saltos de scan e recusa o impossível", () => {
       expect(pathTo("aguardando_coleta", "em_transito")).toEqual(["coletado", "em_transito"]);
       expect(pathTo("entregue", "em_transito")).toBeNull();

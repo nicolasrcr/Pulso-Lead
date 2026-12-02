@@ -3,6 +3,7 @@ import { applyShippingEvent, canTransition, SHIPPING_STATUSES, type CarrierAdapt
 import { tx } from "../db.ts";
 import type { Queryable } from "../tenant.ts";
 import type { CarrierFactory } from "../carriers.ts";
+import { mapLimit } from "../concurrency.ts";
 
 /** Menor caminho válido entre dois estados (transportadoras pulam scans). Máx. 4 passos; exceções vão direto. */
 export function pathTo(from: ShippingStatus, to: ShippingStatus): ShippingStatus[] | null {
@@ -45,38 +46,52 @@ export async function applyCarrierEvents(c: Queryable, orderId: string, actorId:
   return stats;
 }
 
-export interface SyncDeps { systemUserId: string; carriers: CarrierFactory; batch?: number; minIntervalSec?: number }
+export interface SyncDeps { systemUserId: string; carriers: CarrierFactory; batch?: number; minIntervalSec?: number; concurrency?: number }
 export interface SyncResult { polled: number; applied: number; errors: number }
+
+/** Simultâneas por ciclo. Cada tarefa usa 1 conexão por vez (+1 da trava do job): mantenha abaixo de PG_POOL_MAX. */
+export const DEFAULT_TRACKING_CONCURRENCY = 5;
+
+interface Due { projectId: string; id: string; tracking_code: string; carrier_account_id: string | null }
 
 /** Job: consulta o rastreio dos pedidos em trânsito (os consultados há mais tempo primeiro) e aplica os eventos. */
 export async function syncTrackingAll(pool: pg.Pool, d: SyncDeps): Promise<SyncResult> {
   const out: SyncResult = { polled: 0, applied: 0, errors: 0 };
   const projects = await tx(pool, { userId: d.systemUserId }, async (c) => (await c.query("select id from projects where not app.org_suspended(organization_id)")).rows as { id: string }[]);
-  for (const p of projects) {
-    const due = await tx(pool, { userId: d.systemUserId, projectId: p.id }, async (c) => (await c.query(
-      `select o.id, o.tracking_code, o.carrier_account_id from orders o join order_status s on s.order_id = o.id
-        where o.project_id = $1 and o.tracking_code is not null
-          and s.shipping_status not in ('entregue','entregue_caixa','devolvido','retornado_reverso','perdido','roubado','cancelado','etiqueta_cancelada','apreendido')
-          and (o.tracking_polled_at is null or o.tracking_polled_at < now() - make_interval(secs => $2))
-        order by o.tracking_polled_at nulls first limit $3`, [p.id, d.minIntervalSec ?? 300, d.batch ?? 50])).rows as { id: string; tracking_code: string; carrier_account_id: string | null }[]);
-    for (const o of due) {
-      out.polled++;
-      let adapter: CarrierAdapter | null = null;
+  const limit = d.concurrency ?? DEFAULT_TRACKING_CONCURRENCY;
+  const dueLists = await mapLimit(projects, limit, async (p) => {
+    try {
+      return (await tx(pool, { userId: d.systemUserId, projectId: p.id }, async (c) => (await c.query(
+        `select o.id, o.tracking_code, o.carrier_account_id from orders o join order_status s on s.order_id = o.id
+          where o.project_id = $1 and o.tracking_code is not null
+            and s.shipping_status not in ('entregue','entregue_caixa','devolvido','retornado_reverso','perdido','roubado','cancelado','etiqueta_cancelada','apreendido')
+            and (o.tracking_polled_at is null or o.tracking_polled_at < now() - make_interval(secs => $2))
+          order by o.tracking_polled_at nulls first limit $3`, [p.id, d.minIntervalSec ?? 300, d.batch ?? 50])).rows as Omit<Due, "projectId">[]))
+        .map((o): Due => ({ ...o, projectId: p.id }));
+    } catch { out.errors++; return []; } // um projeto com falha na consulta não derruba os demais
+  });
+
+  // Falha isolada por pedido: nada escapa de `pollOne`, nem a gravação do próprio erro.
+  const pollOne = async (o: Due): Promise<void> => {
+    const ctx = { userId: d.systemUserId, projectId: o.projectId };
+    out.polled++;
+    try {
+      // Credenciais e HTTP fora da transação de escrita: a chamada externa não segura lock.
+      const adapter = (await tx(pool, ctx, (c) => d.carriers(c, o.projectId, o.carrier_account_id)))?.adapter ?? null;
+      if (!adapter) throw new Error("sem conta de transportadora ativa");
+      const events = await adapter.track(o.tracking_code);
+      out.applied += await tx(pool, ctx, async (c) => {
+        const r = await applyCarrierEvents(c, o.id, d.systemUserId, events);
+        await c.query("update orders set tracking_polled_at = now() where id = $1", [o.id]);
+        return r.applied;
+      });
+    } catch (e) {
+      out.errors++;
       try {
-        // Credenciais e HTTP fora da transação de escrita: a chamada externa não segura lock.
-        adapter = (await tx(pool, { userId: d.systemUserId, projectId: p.id }, (c) => d.carriers(c, p.id, o.carrier_account_id)))?.adapter ?? null;
-        if (!adapter) throw new Error("sem conta de transportadora ativa");
-        const events = await adapter.track(o.tracking_code);
-        out.applied += await tx(pool, { userId: d.systemUserId, projectId: p.id }, async (c) => {
-          const r = await applyCarrierEvents(c, o.id, d.systemUserId, events);
-          await c.query("update orders set tracking_polled_at = now() where id = $1", [o.id]);
-          return r.applied;
-        });
-      } catch (e) {
-        out.errors++;
-        await tx(pool, { userId: d.systemUserId, projectId: p.id }, (c) => c.query("update orders set tracking_polled_at = now(), tracking_sync_error = $2 where id = $1", [o.id, (e as Error).message.slice(0, 300)]));
-      }
+        await tx(pool, ctx, (c) => c.query("update orders set tracking_polled_at = now(), tracking_sync_error = $2 where id = $1", [o.id, String((e as Error)?.message ?? e).slice(0, 300)]));
+      } catch { /* sem como registrar (ex.: banco fora): o pedido volta na fila no próximo ciclo */ }
     }
-  }
+  };
+  await mapLimit(dueLists.flat(), limit, pollOne);
   return out;
 }
