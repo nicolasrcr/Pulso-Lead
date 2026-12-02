@@ -17,7 +17,7 @@ export function Transportadora({ api, projectId }: PageProps) {
       {list.error && <Notice kind="error">{list.error}</Notice>}
       <Card title="Transportadoras">
         <Table rows={list.data?.carriers ?? []} rowKey={(c) => c.id} empty="Nenhuma conta configurada." cols={[
-          { head: "Transportadora", cell: (c) => c.carrierKey.toUpperCase() }, { head: "Padrão", cell: (c) => (c.isDefault ? <Badge tone="ok">Padrão</Badge> : "—") }, { head: "Status", cell: (c) => <Badge tone={c.enabled ? "ok" : "bad"}>{c.enabled ? "Ativa" : "Inativa"}</Badge> },
+          { head: "Transportadora", cell: (c) => c.carrierKey.toUpperCase() }, { head: "Padrão", cell: (c) => (c.isDefault ? <Badge tone="ok">Padrão</Badge> : "-") }, { head: "Status", cell: (c) => <Badge tone={c.enabled ? "ok" : "bad"}>{c.enabled ? "Ativa" : "Inativa"}</Badge> },
         ]} />
       </Card>
       <Card title="Nova conta J&T">
@@ -30,7 +30,7 @@ export function Transportadora({ api, projectId }: PageProps) {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: "var(--space-3)" }}>
             {text("customerCode", "Customer code")}{text("password", "Senha", { type: "password", autoComplete: "off" })}{text("apiAccount", "API account")}{text("privateKey", "Private key", { type: "password", autoComplete: "off" })}
             <Field label="Ambiente"><Select value={f.env} onChange={set("env")}><option value="homolog">Homologação</option><option value="production">Produção</option></Select></Field>
-            {text("name", "Remetente — nome")}{text("company", "Empresa")}{text("taxNumber", "CNPJ")}{text("phone", "Telefone")}{text("postCode", "CEP")}{text("prov", "UF", { maxLength: 2 })}{text("city", "Cidade")}{text("area", "Bairro")}{text("street", "Rua")}{text("streetNumber", "Número")}
+            {text("name", "Nome do remetente")}{text("company", "Empresa")}{text("taxNumber", "CNPJ")}{text("phone", "Telefone")}{text("postCode", "CEP")}{text("prov", "UF", { maxLength: 2 })}{text("city", "Cidade")}{text("area", "Bairro")}{text("street", "Rua")}{text("streetNumber", "Número")}
           </div>
           <label><input type="checkbox" checked={f.isDefault} onChange={(e) => setF({ ...f, isDefault: e.target.checked })} /> Definir como padrão</label>
           <div><Button type="submit" disabled={act.busy || !ok}>Salvar conta</Button></div>

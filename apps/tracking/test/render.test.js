@@ -9,7 +9,8 @@ describe("página pública de rastreio", () => {
     const h = renderPage(data, { brand: "Loja Exemplo", color: "#1a73e8" });
     expect(h).toContain("Enviado via J&amp;T Express");
     expect(h).toContain("Em trânsito");
-    expect(h.indexOf("Coletado")).toBeLessThan(h.indexOf("Em trânsito", h.indexOf("Coletado")));
+    const lista = h.slice(h.indexOf("<ol>"));
+    expect(lista.indexOf("Em trânsito")).toBeLessThan(lista.indexOf("Coletado"));
     expect(h).toContain("Loja Exemplo");
   });
   it("escapa HTML (marca e código não injetam script)", () => {
@@ -21,8 +22,8 @@ describe("página pública de rastreio", () => {
   it("cor só aceita hex válido", () => {
     expect(safeColor("#abc")).toBe("#abc");
     expect(safeColor("#1A73E8")).toBe("#1A73E8");
-    expect(safeColor("red")).toBe("#0b5fff");
-    expect(safeColor("#12")).toBe("#0b5fff");
+    expect(safeColor("red")).toBe("#4338CA");
+    expect(safeColor("#12")).toBe("#4338CA");
   });
   it("status desconhecido vira texto humanizado, nunca código cru", () => {
     expect(statusLabel("entregue")).toBe("Entregue");
