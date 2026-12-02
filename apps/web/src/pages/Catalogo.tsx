@@ -1,3 +1,4 @@
+import type {Product} from "../api";
 import { useState } from "react";
 import { formatBrl } from "../format";
 import { buildCommissionRule, describeRule, parseMoneyToCents } from "../rules";
@@ -9,7 +10,9 @@ export function Catalogo({ api, projectId, caps }: PageProps) {
   const stock = useLoad(() => api.stockItems().catch(() => ({ items: [] })), [api, projectId]);
   const canManage = caps.includes("products.manage");
   const pAct = useAction(), plAct = useAction();
-  const [p, setP] = useState({ name: "", sku: "" });
+  const [editing,setEditing]=useState<{original:Product;name:string;description:string;private:boolean}|null>(null);
+  const [search,setSearch]=useState("");
+  const [p, setP] = useState({ name: "", sku: "",description:"",private:false });
   const [pl, setPl] = useState({ productId: "", name: "", price: "", ruleType: "percent" as "percent" | "fixed", rule: "", stockItemId: "", qty: "1" });
   const price = parseMoneyToCents(pl.price);
   const rule = buildCommissionRule(pl.ruleType, pl.rule);
@@ -20,15 +23,24 @@ export function Catalogo({ api, projectId, caps }: PageProps) {
     <div>
       {cat.error && <Notice kind="error">{cat.error}</Notice>}
       <Card title="Produtos e planos">
-        <Table rows={products} rowKey={(x) => x.id} empty="Nenhum produto." cols={[
-          { head: "Produto", cell: (x) => <>{x.name} {x.private && <Badge tone="warn">Privado</Badge>}</> }, { head: "SKU", cell: (x) => x.sku ?? "-" },
+        <Field label="Buscar produto"><Input value={search} onChange={e=>setSearch(e.target.value)}/></Field>
+        <Table rows={products.filter(p=>[p.name,p.sku,p.description].some(v=>v?.toLowerCase().includes(search.toLowerCase())))} rowKey={(x) => x.id} empty="Nenhum produto." cols={[
+          { head: "Produto", cell: (x) => <>{x.name} {x.private && <Badge tone="warn">Privado</Badge>}</> }, {head:"Descrição",cell:x=>x.description||"-"}, { head: "SKU", cell: (x) => x.sku ?? "-" },
           { head: "Planos", cell: (x) => (cat.data?.plans.filter((y) => y.productId === x.id) ?? []).map((y) => <div key={y.id}>{y.name}: {formatBrl(y.priceCents)} · comissão {describeRule(y.commissionRule as never)}{y.bom.length > 0 && ` · BOM ${y.bom.length} item(ns)`}</div>) },
+          {head:"Ação",cell:x=>canManage && <Button kind="secondary" onClick={()=>setEditing({original:x,name:x.name,description:x.description??"",private:x.private})}>Editar</Button>},
         ]} />
+        {editing && <form onSubmit={e=>{e.preventDefault();pAct.run(async()=>{await api.editProduct(editing.original.id,{name:editing.name,description:editing.description,private:editing.private},editing.original);setEditing(null);cat.reload();},"Produto atualizado.");}}>
+          <Field label="Nome do produto"><Input required maxLength={120} value={editing.name} onChange={e=>setEditing({...editing,name:e.target.value})}/></Field>
+          <Field label="Descrição do produto"><Input maxLength={2000} value={editing.description} onChange={e=>setEditing({...editing,description:e.target.value})}/></Field>
+          <Field label="Produto privado"><input type="checkbox" checked={editing.private} onChange={e=>setEditing({...editing,private:e.target.checked})}/></Field>
+          <Button disabled={pAct.busy}>Salvar alterações</Button><Button type="button" kind="secondary" onClick={()=>setEditing(null)}>Cancelar</Button>
+        </form>}
       </Card>
       {canManage && <>
         <Card title="Novo produto">
-          <form onSubmit={(e) => { e.preventDefault(); pAct.run(async () => { await api.createProduct(p.name, p.sku || undefined); setP({ name: "", sku: "" }); cat.reload(); }, "Produto criado."); }} style={{ display: "flex", gap: "var(--space-3)", alignItems: "end", flexWrap: "wrap" }}>
+          <form onSubmit={(e) => { e.preventDefault(); pAct.run(async () => { await api.createProduct(p.name, p.sku || undefined,p.description,p.private); setP({ name: "", sku: "",description:"",private:false }); cat.reload(); }, "Produto criado."); }} style={{ display: "flex", gap: "var(--space-3)", alignItems: "end", flexWrap: "wrap" }}>
             <Field label="Nome"><Input required value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} /></Field>
+            <Field label="Descrição"><Input maxLength={2000} value={p.description} onChange={e=>setP({...p,description:e.target.value})}/></Field><Field label="Visibilidade"><Select value={p.private?"private":"public"} onChange={e=>setP({...p,private:e.target.value==="private"})}><option value="public">Público</option><option value="private">Privado</option></Select></Field>
             <Field label="SKU"><Input value={p.sku} onChange={(e) => setP({ ...p, sku: e.target.value })} /></Field>
             <Button type="submit" disabled={pAct.busy || !p.name}>Criar</Button>
           </form><ActionMsg msg={pAct.msg} />

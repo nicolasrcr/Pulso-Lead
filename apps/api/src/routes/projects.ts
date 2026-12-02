@@ -23,6 +23,12 @@ export function registerProjectRoutes(app: FastifyInstance, pool: pg.Pool, authe
     },
   );
 
+  app.put<{Params:{id:string};Body:{name:string;color:string}}>("/v1/projects/:id/identity",{preHandler:authenticate},async(req,reply)=>{
+    const {id}=req.params,b=req.body;
+    if(!req.projectId || id!==req.projectId || !b || typeof b.name!=="string" || typeof b.color!=="string") return reply.code(400).send({error:"invalid_identity"});
+    await tx(pool,{userId:req.userId!,projectId:id},async c=>{await c.query("select app.set_project_identity($1,$2,$3)",[id,b.name,b.color]);});
+    return reply.code(204).send();
+  });
   app.put<{Params:{id:string};Body:{view:string}}>("/v1/projects/:id/orders-view",{preHandler:authenticate},async(req,reply)=>{
     const {id}=req.params;
     if(!req.projectId || req.projectId!==id) return reply.code(400).send({error:"invalid_project_id"});

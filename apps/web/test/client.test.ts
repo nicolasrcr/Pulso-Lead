@@ -31,6 +31,12 @@ describe("cliente da API", () => {
     expect((calls[0]!.init.headers as Record<string, string>)["x-project-id"]).toBe("11111111-1111-1111-1111-111111111111");
     expect((calls[1]!.init.headers as Record<string, string>)["x-project-id"]).toBeUndefined();
   });
+  it("registra ciência sem anunciar um corpo JSON vazio", async()=>{
+    const {f,calls}=fakeFetch([{status:204}]);
+    await createApiClient({baseUrl:"",fetch:f,store:mem()}).acknowledgeNotice("1");
+    expect(calls[0]?.init.headers).not.toHaveProperty("content-type");
+    expect(calls[0]?.init.body).toBeUndefined();
+  });
   it("401 limpa o token e avisa a aplicação", async () => {
     const { f } = fakeFetch([{ status: 401, body: { error: "unauthorized" } }]);
     const store = mem(); store.set("velho");

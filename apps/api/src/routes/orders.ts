@@ -1,10 +1,11 @@
 type FilterRoute = {Querystring:Record<string,string>;Body:Record<string,string>};
+import { audit } from "../audit.ts";
 import { createHash } from "node:crypto";
 import { civilDate, orderJoins, orderQuery, presets } from "../order-query.ts";
 import type { FastifyInstance, preHandlerAsyncHookHandler } from "fastify";
 import type pg from "pg";
-import { can, isValidCpf, maskCpf, maskPhone, normalizePhone } from "@pulso/domain";
-import { canTransitionAxis, deriveBuckets, posPagoV1 } from "@pulso/templates";
+import { toCsv, can, isValidCpf, maskCpf, maskPhone, normalizePhone } from "@pulso/domain";
+import { exceptionBuckets, canTransitionAxis, deriveBuckets, posPagoV1 } from "@pulso/templates";
 import { tx, UUID_RE } from "../db.ts";
 import { granteeIn, need, HttpError } from "../authz.ts";
 import type { CpfVault } from "../auth/cpf-vault.ts";
@@ -84,7 +85,8 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
     return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
       const g = await granteeIn(c, req.userId!, pid);
       need(g, "orders.read_all", "orders.create", "orders.edit", "dashboard.own", "reports.read", "dashboard.full");
-      const t = await templateOf(c, pid);
+      const template = await templateOf(c, pid);
+      const t = q.board==="exceptions"?{...template,kanban:exceptionBuckets}:template;
       const filter = orderQuery(q, pid, can(g, "orders.read_all") ? undefined : req.userId);
       const { params, bind } = filter;
       const scope = createHash("sha256")
@@ -106,10 +108,12 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
       }
       const sql = `select o.id,o.external_id as "externalId",o.total_cents as "totalCents",o.after_pay as "afterPay",o.released_at as "releasedAt",
         o.created_at as "createdAt",o.created_at::text as "_cursorAt",c.name as "customerName",c.phone as "customerPhone",
+        o.tags,author.name as "authorName",s.paid_at as "paidAt",o.tracking_code as "trackingCode",ret.qty_returned as "qtyReturned",
+        ret.qty_discarded as "qtyDiscarded",ret.created_at as "returnedAt",ret.id as "returnId",
         case when not pr.private or ${bind(can(g, "products.private.read") || can(g, "products.manage"))} then pr.name end as "productName",
         case when not pr.private or ${bind(can(g, "products.private.read") || can(g, "products.manage"))} then pl.name end as "planName", o.tracking_synced as "trackingSynced", o.tracking_synced_at as "trackingSyncedAt",
         s.platform_status as platform,s.shipping_status as shipping,s.payment_status as payment
-        ${orderJoins} where ${where} order by o.created_at desc,o.id desc limit ${bind(limit + 1)}`;
+        ${orderJoins} left join app_users author on author.id=o.created_by left join order_returns ret on ret.order_id=o.id where ${where} order by o.created_at desc,o.id desc limit ${bind(limit + 1)}`;
       const fetched = (await c.query(sql, params)).rows as Record<string, any>[];
       const rows = fetched.slice(0, limit);
       const last = rows[rows.length - 1];
@@ -138,7 +142,7 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
       const g = await granteeIn(c, req.userId!, pid);
       need(g, "orders.read_all", "orders.create", "orders.edit", "dashboard.own","reports.read","dashboard.full");
       const o = (await c.query(
-        `select o.id, o.created_by, o.total_cents as "totalCents", o.after_pay as "afterPay", o.released_at as "releasedAt", o.external_id as "externalId",o.scheduled_for::text as "scheduledFor",
+        `select o.id, o.created_by, o.total_cents as "totalCents", o.after_pay as "afterPay", o.released_at as "releasedAt", o.external_id as "externalId",o.scheduled_for::text as "scheduledFor",o.tags,
                 c.name as "customerName", c.phone, c.email, c.address, c.cpf_encrypted,
                 s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, s.paid_at as "paidAt", s.delivered_at as "deliveredAt"
            from orders o join order_status s on s.order_id = o.id left join customers c on c.id = o.customer_id where o.id = $1`, [req.params.id])).rows[0] as Record<string, any> | undefined;
@@ -197,12 +201,48 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
     return ok ? { ok: true } : reply.code(409).send({ error: "stale_state" });
   });
 
+  app.post<{Params:{id:string}}>("/v1/orders/:id/contact-phone",{preHandler:authenticate},async(req,reply)=>{
+    const pid=project(req);
+    if(!UUID_RE.test(req.params.id)) throw new HttpError(400,"invalid_order");
+    const phone=await tx(pool,{userId:req.userId!,projectId:pid},async c=>{
+      const g=await granteeIn(c,req.userId!,pid);
+      need(g,"orders.edit");
+      const row=(await c.query(`select c.phone from orders o join customers c on c.id=o.customer_id
+        where o.id=$1 and o.project_id=$2 and ($3 or o.created_by=$4)`,
+        [req.params.id,pid,can(g,"orders.read_all"),req.userId])).rows[0] as {phone:string|null}|undefined;
+      if(!row?.phone)throw new HttpError(404,"not_found");
+      await audit(c,req.userId!,pid,"order.contact_phone","order",req.params.id);
+      return row.phone;
+    });
+    return reply.header("cache-control","no-store").send({phone});
+  });
+
+  app.patch<{Params:{id:string};Body:{tags:string[];previous:string[]}}>("/v1/orders/:id/tags",{preHandler:authenticate},async req=>{
+    const pid=project(req), {tags,previous}=req.body??{};
+    if(!UUID_RE.test(req.params.id) || !Array.isArray(tags) || tags.length>20 ||
+       tags.some(t=>typeof t!=="string" || !t.trim() || t.length>50) || !Array.isArray(previous) || !previous.every(t=>typeof t==="string"))
+      throw new HttpError(400,"invalid_tags");
+    const next=[...new Set(tags.map(t=>t.trim()))];
+    return tx(pool,{userId:req.userId!,projectId:pid},async c=>{
+      const g=await granteeIn(c,req.userId!,pid);
+      need(g,"orders.edit");
+      const row=(await c.query("select tags from orders where project_id=$1 and id=$2 and ($3 or created_by=$4) for update",[pid,req.params.id,can(g,"orders.read_all"),req.userId])).rows[0] as {tags:string[]}|undefined;
+      if(!row) throw new HttpError(404,"not_found");
+      if(JSON.stringify(previous)!==JSON.stringify(row.tags)) throw new HttpError(409,"stale_state");
+      await c.query("update orders set tags=$1 where id=$2",[next,req.params.id]);
+      await audit(c,req.userId!,pid,"order.tags","order",req.params.id,{before:row.tags.length,after:next.length});
+      return {tags:next};
+    });
+  });
+
   const countOrders = async (req: import("fastify").FastifyRequest<FilterRoute>) => {
     const pid = project(req);
     return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
       const g = await granteeIn(c, req.userId!, pid);
       need(g, "orders.read_all", "dashboard.full", "dashboard.own", "orders.create", "orders.edit", "reports.read");
-      const t = await templateOf(c, pid);
+      const q=req.method==="POST"?req.body??{}:req.query;
+      const template=await templateOf(c,pid);
+      const t=q.board==="exceptions"?{...template,kanban:exceptionBuckets}:template;
       const all = can(g, "orders.read_all");
       const filter = orderQuery(req.method === "POST" ? (req.body ?? {}) : req.query, pid, all ? undefined : req.userId);
       const rows = (
@@ -223,7 +263,7 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
   app.get<FilterRoute>("/v1/kanban", { preHandler: authenticate }, countOrders);
   app.post<FilterRoute>("/v1/kanban/search", { preHandler: authenticate }, countOrders);
 
-  app.get<{ Querystring: Record<string, string> }>("/v1/rankings", { preHandler: authenticate }, async (req) => {
+  app.get<{ Querystring: Record<string, string> }>("/v1/rankings", { preHandler: authenticate }, async (req,reply) => {
     const pid = project(req);
     const groups = {
       product: ["pr.id", "pr.name"],
@@ -232,19 +272,32 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
     } as const;
     const group = req.query.group ?? "product",
       sort = req.query.sort ?? "orders";
-    if (!Object.hasOwn(groups, group) || !["orders", "gross"].includes(sort)) throw new HttpError(400, "invalid_filter");
-    const [id, name] = groups[group as keyof typeof groups];
+    const sorts:Record<string,string>={orders:"count(*)",gross:"sum(o.total_cents)",paid:"count(*) filter(where "+presets.paid+")",
+      conversion:"avg(("+presets.paid+")::int)",frustration:"avg(("+presets.frustrated+")::int)",after:"count(*) filter(where o.after_pay)",pre:"count(*) filter(where not o.after_pay)",ticket:"avg(o.total_cents)"};
+    const page=Number(req.query.page??"1");
+    if (!Object.hasOwn(groups,group)||!Object.hasOwn(sorts,sort)||!Number.isSafeInteger(page)||page<1||page>100000) throw new HttpError(400,"invalid_filter");
+    const csv=req.query.format==="csv";
+    const [id, label] = groups[group as keyof typeof groups];
     return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
       const g = await granteeIn(c, req.userId!, pid);
       need(g, "reports.read", "dashboard.full", "dashboard.own");
       const f = orderQuery(req.query, pid, can(g, "orders.read_all") ? undefined : req.userId);
+      const showPrivate=can(g,"products.manage")||can(g,"products.private.read");
+      const name=group==="product" && !showPrivate?"case when not pr.private then pr.name end":label;
       const rows = await c.query(
-        `select ${id} as id,${name} as name,count(*)::int as orders,sum(o.total_cents)::text as gross
+        `select ${id} as id,${name} as name,count(*)::int as orders,sum(o.total_cents)::text as gross,
+        count(*) filter(where o.after_pay)::int as "afterPay",count(*) filter(where not o.after_pay)::int as prepaid,
+        count(*) filter(where ${presets.paid})::int as paid,count(*) filter(where ${presets.frustrated})::int as frustrated,
+        round(avg(o.total_cents))::int as "ticketCents"
         ${orderJoins} left join affiliates a on a.id=o.affiliate_id left join app_users u on u.id=o.created_by
-        where ${f.where} group by ${id},${name} order by ${sort === "gross" ? "sum(o.total_cents)" : "count(*)"} desc,${id} nulls last limit 100`,
+        where ${f.where} group by ${id},${name} order by ${sorts[sort]} desc,${id} nulls last ${csv?"":`limit 101 offset ${f.bind((page-1)*100)}`}`,
         f.params,
       );
-      return { group, sort, rows: rows.rows };
+      if(csv){
+        const data=toCsv(rows.rows as Record<string,unknown>[],["name","orders","gross","paid","frustrated","afterPay","prepaid","ticketCents"]);
+        return reply.type("text/csv; charset=utf-8").header("content-disposition",'attachment; filename="ranking.csv"').send(data);
+      }
+      return { group, sort, page,more:rows.rows.length>100,rows: rows.rows.slice(0,100) };
     });
   });
 
@@ -272,7 +325,11 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
         now() as "updatedAt" ${orderJoins} cross join lateral(select ${transit} as start) tr where ${f.where}`,
         f.params,
       );
-      return { ...(result.rows[0] as Record<string, unknown>), byDay: series.rows };
+      const byUf=await c.query(`select nullif(upper(c.address->>'uf'),'') as uf,count(*)::int as sample,
+        avg(extract(epoch from s.delivered_at-tr.start)/86400)::float8 as days
+        ${orderJoins} cross join lateral(select ${transit} as start) tr
+        where ${f.where} and s.delivered_at>=tr.start group by 1 order by 1 nulls last`,f.params);
+      return { ...(result.rows[0] as Record<string, unknown>), byDay: series.rows, byUf:byUf.rows };
     });
   });
 

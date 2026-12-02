@@ -22,6 +22,8 @@ export function Equipe({ api, projectId, caps, me }: PageProps) {
         ((m.role === "project_admin" && m.projectId === projectId) ||
           (m.role === "org_admin" && m.organizationId === me.projects.find((p) => p.id === projectId)?.organizationId)),
     );
+  const project=me.projects.find(p=>p.id===projectId);
+  const [identity,setIdentity]=useState(project?.identity??{name:project?.name??"",color:"#4338ca"});
   const presets = Object.keys(PRESETS);
   return (
     <Card title="Equipe">
@@ -45,6 +47,11 @@ export function Equipe({ api, projectId, caps, me }: PageProps) {
           </Select>
         </Field>
       )}
+      {admin && <details><summary>Identidade do projeto</summary><form onSubmit={e=>{e.preventDefault();act.run(async()=>{
+        await api.setIdentity(projectId,identity.name,identity.color);window.dispatchEvent(new Event("pulso:project-settings"));
+      },"Identidade atualizada.");}}><Field label="Nome no seletor de projetos"><Input required maxLength={80} value={identity.name} onChange={e=>setIdentity({...identity,name:e.target.value})}/></Field>
+      <Field label="Cor de identificação"><Input type="color" value={identity.color} onChange={e=>setIdentity({...identity,color:e.target.value})}/></Field>
+      <Button disabled={act.busy}>Salvar identidade</Button></form></details>}
       {profiles.error && <Notice kind="error">{profiles.error}</Notice>}
       {admin && (
         <details>

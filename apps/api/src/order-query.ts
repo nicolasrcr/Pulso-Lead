@@ -1,4 +1,4 @@
-import { posPagoV1 } from "@pulso/templates";
+import { exceptionBuckets, posPagoV1 } from "@pulso/templates";
 import { UUID_RE } from "./db.ts";
 import { HttpError } from "./authz.ts";
 
@@ -13,6 +13,11 @@ export function civilDate(value: unknown): value is string {
 }
 
 export const presets = {
+  sent: "s.shipping_status in ('coletado','enviado','em_transito','rota_entrega','entregue','entregue_caixa')",
+  pending: "s.payment_status='pendente'",
+  failed_delivery: "s.shipping_status in ('nao_entregue','entrega_falhou')",
+  frustrated: "s.platform_status='frustrado'",
+  out_for_delivery: "s.shipping_status='rota_entrega'",
   paid: "s.payment_status='pago'",
   delivered: "s.shipping_status in ('entregue','entregue_caixa')",
   overdue: "s.platform_status='inadimplente'",
@@ -59,19 +64,40 @@ export function orderQuery(q: Record<string, string>, project: string, owner?: s
     if (typeof q.search !== "string" || q.search.length > 120) throw new HttpError(400, "invalid_search");
     const value = bind(q.search.trim());
     conditions.push(
-      `(strpos(lower(c.name),lower(${value}))>0 or strpos(lower(o.external_id),lower(${value}))>0 or o.id::text=${value})`,
+      `(strpos(lower(c.name),lower(${value}))>0 or strpos(lower(o.external_id),lower(${value}))>0 or o.id::text=${value} or o.tracking_code=${value} or exists(select 1 from order_returns rt where rt.order_id=o.id and rt.id::text=${value}))`,
     );
   }
   if (q.preset) {
     if (!Object.hasOwn(presets, q.preset)) throw new HttpError(400, "invalid_filter");
     conditions.push(presets[q.preset as keyof typeof presets]);
   }
+  const matches = (refs: string[]) =>
+    `(array['platform:'||s.platform_status,'shipping:'||s.shipping_status,'payment:'||s.payment_status] && ${bind(refs)}::text[])`;
+  if (q.board && q.board !== "exceptions") throw new HttpError(400, "invalid_board");
+  const columns = q.board ? exceptionBuckets : posPagoV1.kanban;
+  if (q.board) conditions.push(matches(columns.flatMap((column) => column.match)));
+  if (q.tag) {
+    if (q.tag.length > 50) throw new HttpError(400, "invalid_filter");
+    conditions.push(bind(q.tag) + "=any(o.tags)");
+  }
+  if (q.uf) {
+    if (!/^[A-Z]{2}$/.test(q.uf)) throw new HttpError(400, "invalid_filter");
+    conditions.push("upper(c.address->>'uf')=" + bind(q.uf));
+  }
+  const choices: Record<string, Record<string, string>> = {
+    operation: { affiliate: "o.affiliate_id is not null", internal: "o.affiliate_id is null" },
+    paymentType: { after: "o.after_pay", pre: "not o.after_pay" },
+    sync: { yes: "o.tracking_synced", no: "not o.tracking_synced" },
+  };
+  for (const [key, values] of Object.entries(choices)) {
+    if (!q[key]) continue;
+    if (!Object.hasOwn(values, q[key]!)) throw new HttpError(400, "invalid_filter");
+    conditions.push(values[q[key]!]!);
+  }
   if (q.bucket) {
-    const bucket = posPagoV1.kanban.find((b) => b.key === q.bucket);
+    const bucket = columns.find((b) => b.key === q.bucket);
     if (!bucket) throw new HttpError(400, "invalid_bucket");
-    conditions.push(
-      `(array['platform:'||s.platform_status,'shipping:'||s.shipping_status,'payment:'||s.payment_status] && ${bind(bucket.match)}::text[])`,
-    );
+    conditions.push(matches(bucket.match));
   }
   return { where: conditions.join(" and "), params, bind };
 }

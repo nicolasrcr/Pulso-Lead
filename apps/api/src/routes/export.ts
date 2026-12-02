@@ -22,12 +22,14 @@ export function registerExportRoutes(app: FastifyInstance, pool: pg.Pool, authen
       const filter = orderQuery(req.method==="POST"?req.body??{}:req.query,p,can(g,"orders.read_all")?undefined:req.userId);
       const rows = (await c.query(`select o.id, o.external_id, o.created_at::text as criado_em, c.name as cliente, c.phone as telefone,
           o.total_cents as total_centavos, s.platform_status as plataforma, s.shipping_status as transporte, s.payment_status as pagamento,
-          o.tracking_code as rastreio, a.name as afiliado
-        ${orderJoins} left join affiliates a on a.id = o.affiliate_id
+          o.tracking_code as rastreio, a.name as afiliado,u.name as autor,
+          case when not pr.private or ${filter.bind(can(g,"products.manage")||can(g,"products.private.read"))} then pr.name end as produto,
+          s.paid_at::text as pago_em,r.qty_returned as qtd_devolvida,r.qty_discarded as qtd_descartada
+        ${orderJoins} left join affiliates a on a.id = o.affiliate_id left join app_users u on u.id=o.created_by left join order_returns r on r.order_id=o.id
         where ${filter.where} order by o.created_at desc, o.id desc`,filter.params)).rows as Record<string, unknown>[];
       await audit(c, req.userId!, p, "export.orders", "project", p, { rows: rows.length });
       return toCsv(rows.map((r) => ({ ...r, telefone: r.telefone ? maskPhone(String(r.telefone)) : "" })),
-        ["id", "external_id", "criado_em", "cliente", "telefone", "total_centavos", "plataforma", "transporte", "pagamento", "rastreio", "afiliado"]);
+        ["id", "external_id", "criado_em", "cliente", "telefone", "total_centavos", "plataforma", "transporte", "pagamento", "rastreio", "afiliado",...(req.method==="POST"?["autor","produto","pago_em","qtd_devolvida","qtd_descartada"]:[])]);
     });
     return reply.header("content-type", "text/csv; charset=utf-8").header("content-disposition", 'attachment; filename="pedidos.csv"').send(csv);
   };

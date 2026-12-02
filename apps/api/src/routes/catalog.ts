@@ -27,25 +27,39 @@ export function registerCatalogRoutes(app: FastifyInstance, pool: pg.Pool, authe
       const g = await granteeIn(c, req.userId!, pid);
       need(g, "products.manage", "orders.create", "orders.edit", "orders.read_all", "dashboard.full");
       const showPrivate = can(g,"products.private.read") || can(g,"products.manage");
-      const products = (await c.query(`select id, name, sku, private, active from products where not private or $1 order by name`,[showPrivate])).rows;
+      const products = (await c.query(`select id, name, description, sku, private, active from products where not private or $1 order by name`,[showPrivate])).rows;
       const plans = (await c.query(`select id, product_id as "productId", name, price_cents as "priceCents", commission_rule as "commissionRule", bom, active from product_plans where product_id in (select id from products where not private or $1) order by name`,[showPrivate])).rows;
       return { products, plans };
     });
   });
 
-  app.post<{ Body: { name?: string; sku?: string; private?: boolean } }>("/v1/products", { preHandler: authenticate }, async (req, reply) => {
+  app.post<{ Body: { name?: string; sku?: string; description?:string; private?: boolean } }>("/v1/products", { preHandler: authenticate }, async (req, reply) => {
     const pid = project(req);
-    const { name, sku, private: priv = false } = req.body ?? {};
+    const { name, sku, description="", private: priv = false } = req.body ?? {};
+    if (typeof description!=="string" || description.length>2000 || typeof priv!=="boolean") return reply.code(400).send({error:"invalid_product"});
     if (!str(name)) return reply.code(400).send({ error: "invalid_name" });
     const id = await tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
       need(await granteeIn(c, req.userId!, pid), "products.manage");
       return (await c.query(
-        `insert into products (organization_id, project_id, name, sku, private)
-         select organization_id, id, $2, $3, $4 from projects where id = $1 returning id`, [pid, name, sku ?? null, !!priv])).rows[0] as { id: string };
+        `insert into products (organization_id, project_id, name, sku, private,description)
+         select organization_id, id, $2, $3, $4,$5 from projects where id = $1 returning id`, [pid, name, sku ?? null, priv,description.trim()])).rows[0] as { id: string };
     });
     return reply.code(201).send(id);
   });
 
+  app.patch<{Params:{id:string};Body:{name:string;description:string;private:boolean;previous:{name:string;description:string;private:boolean}}}>(
+    "/v1/products/:id",{preHandler:authenticate},async(req,reply)=>{
+      const pid=project(req), b=req.body;
+      if(!UUID_RE.test(req.params.id) || !b || !str(b.name) || typeof b.description!=="string" || b.description.length>2000 || typeof b.private!=="boolean" ||
+         !b.previous || typeof b.previous.name!=="string" || typeof b.previous.description!=="string" || typeof b.previous.private!=="boolean") throw new HttpError(400,"invalid_product");
+      await tx(pool,{userId:req.userId!,projectId:pid},async c=>{
+        need(await granteeIn(c,req.userId!,pid),"products.manage");
+        const updated=await c.query(`update products set name=$3,description=$4,private=$5 where project_id=$1 and id=$2 and name=$6 and description=$7 and private=$8 returning id`,
+          [pid,req.params.id,b.name.trim(),b.description.trim(),b.private,b.previous.name,b.previous.description,b.previous.private]);
+        if(!updated.rows.length)throw new HttpError(409,"stale_state");
+      });
+      return reply.code(204).send();
+    });
   app.post<{ Params: { id: string }; Body: { name?: string; priceCents?: number; commissionRule?: unknown; bom?: { stockItemId: string; qty: number }[] } }>(
     "/v1/products/:id/plans", { preHandler: authenticate }, async (req, reply) => {
       const pid = project(req);
@@ -84,10 +98,15 @@ export function registerCatalogRoutes(app: FastifyInstance, pool: pg.Pool, authe
     const pid = project(req);
     if (!UUID_RE.test(req.params.id)) return reply.code(400).send({ error: "invalid_item" });
     return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
-      need(await granteeIn(c, req.userId!, pid), "products.manage", "orders.edit", "orders.read_all", "dashboard.full");
+      const g=await granteeIn(c,req.userId!,pid);
+      need(g,"products.manage","orders.edit","orders.read_all","dashboard.full");
       if (!(await c.query("select 1 from stock_items where id = $1", [req.params.id])).rows.length) throw new HttpError(404, "not_found");
       return { movements: (await c.query(
-        `select id, delta, reason, order_id as "orderId", created_at as "createdAt" from stock_movements where stock_item_id = $1 order by id desc limit 200`, [req.params.id])).rows };
+        `select m.id,m.delta,m.reason,m.order_id as "orderId",m.created_at as "createdAt",u.name as "actorName",m.actor_id as "actorId",
+        case when not pr.private or $2 then pr.name end as "productName"
+        from stock_movements m left join app_users u on u.id=m.actor_id left join orders o on o.id=m.order_id
+        left join product_plans pl on pl.id=o.plan_id left join products pr on pr.id=pl.product_id
+        where m.stock_item_id=$1 order by m.id desc limit 200`, [req.params.id,can(g,"products.manage") || can(g,"products.private.read")])).rows };
     });
   });
 

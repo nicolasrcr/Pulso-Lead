@@ -8,6 +8,7 @@ import { tx, UUID_RE, httpFromPg } from "./db.ts";
 import { HttpError } from "./authz.ts";
 import { registerAuthRoutes } from "./routes/auth.ts";
 import { registerProjectRoutes } from "./routes/projects.ts";
+import { registerNotices } from "./routes/notices.ts";
 import { registerProfiles } from "./routes/profiles.ts";
 import { registerMembershipRoutes } from "./routes/memberships.ts";
 import { registerCatalogRoutes } from "./routes/catalog.ts";
@@ -95,6 +96,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     registerAuthRoutes(app, pool, authenticate);
     registerProjectRoutes(app, pool, authenticate);
     registerMembershipRoutes(app, pool, authenticate);
+    registerNotices(app,pool,authenticate);
     registerProfiles(app,pool,authenticate);
     registerCatalogRoutes(app, pool, authenticate);
     registerCommissionRoutes(app, pool, authenticate);

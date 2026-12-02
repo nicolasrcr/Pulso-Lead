@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isValidCpf } from "@pulso/domain";
-import { posPagoV1 } from "@pulso/templates";
+import { exceptionBuckets,posPagoV1 } from "@pulso/templates";
 import { ApiError, type OrderDetail, OrderRow as OrderRowT } from "../api";
 import { formatBrl } from "../format";
 import { parseBrDateTimeLocal, parseMoneyToCents } from "../rules";
@@ -10,7 +10,7 @@ import type { PageProps } from "./types";
 const label = (axis: "platform" | "payment" | "shipping", key: string) => posPagoV1.axes[axis].statuses.find((s) => s.key === key)?.label ?? humanize(key);
 const nextOf = (axis: "platform" | "payment", from: string) => posPagoV1.axes[axis].transitions.filter((t) => t.from === from).map((t) => t.to);
 
-export function Pedidos({ api, projectId, caps, me, returnsOnly = false }: PageProps & { returnsOnly?: boolean }) {
+export function Pedidos({ api, projectId, caps, me, returnsOnly = false, exceptions=false }: PageProps & { returnsOnly?: boolean;exceptions?:boolean }) {
   const [filters, setFilters] = useState<Record<string, string>>(() => {
     if (typeof window === "undefined") return {};
     const params = new URLSearchParams(location.search);
@@ -22,7 +22,7 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false }: PageP
             "to",
             "productId",
             "planId",
-            "actorId",
+            "actorId","tag","operation","paymentType","uf","sync",
             "carrierId",
             "payment",
             "platform",
@@ -37,9 +37,10 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false }: PageP
     return initial;
   });
   const [search, setSearch] = useState("");
+  const [tag,setTag]=useState(filters.tag??"");
   const [term, setTerm] = useState("");
   const [view, setView] = useState<"board" | "table">(() =>
-    filters.preset ? "table" : (me?.projects.find((p) => p.id === projectId)?.ordersView ?? "board"),
+    exceptions ? "board" : filters.preset ? "table" : (me?.projects.find((p) => p.id === projectId)?.ordersView ?? "board"),
   );
   const [creating, setCreating] = useState(false);
   const [version, refresh] = useState(0);
@@ -65,15 +66,15 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false }: PageP
     else url.searchParams.delete(key);
     history.replaceState(null, "", url);
   };
-  const query = { ...filters, ...(term ? { search: term } : {}) };
+  const query = { ...filters,...(exceptions?{board:"exceptions"}:{}), ...(term ? { search: term } : {}) };
   const counts = useLoad(() => api.kanban(query), [api, JSON.stringify(query), version]);
   const download = useAction();
   return (
     <Card
-      title={returnsOnly ? "Devoluções" : "Pedidos"}
+      title={exceptions?"Frustrações":returnsOnly ? "Devoluções" : "Pedidos"}
       actions={
         <>
-          {!returnsOnly && caps.includes("orders.create") && (
+          {!exceptions && !returnsOnly && caps.includes("orders.create") && (
             <Button onClick={() => setCreating(!creating)}>{creating ? "Fechar" : "Novo pedido"}</Button>
           )}
           <Button kind="secondary" onClick={() => refresh((v) => v + 1)}>
@@ -98,10 +99,10 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false }: PageP
           setTerm(search.trim());
         }}
       >
-        <Field label="Cliente ou referência do pedido">
+        <Field label={returnsOnly?"Cliente, pedido, devolução ou rastreio":"Cliente ou referência do pedido"}>
           <Input maxLength={120} value={search} onChange={(e) => setSearch(e.target.value)} />
         </Field>
-        <Button>Pesquisar</Button>
+        <Button disabled={search.trim()===term}>Pesquisar</Button>
       </form>
       <details>
         <summary>Filtros</summary>
@@ -123,7 +124,12 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false }: PageP
               </Select>
             </Field>
           ))}
+          <form onSubmit={e=>{e.preventDefault();apply("tag",tag.trim());}}><Field label="Tag"><Input maxLength={50} value={tag} onChange={e=>setTag(e.target.value)}/></Field><Button kind="secondary">Filtrar tag</Button></form>
+          <Field label="UF de destino"><Select value={filters.uf??""} onChange={e=>apply("uf",e.target.value)}><option value="">Todas</option>{"AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ").map(uf=><option key={uf}>{uf}</option>)}</Select></Field>
           {Object.entries({
+            operation:{name:"Operação",items:[{id:"internal",name:"Internos"},{id:"affiliate",name:"Afiliados"}]},
+            paymentType:{name:"Modalidade",items:[{id:"after",name:"Pós-pago"},{id:"pre",name:"Antecipado"}]},
+            sync:{name:"Rastreio",items:[{id:"yes",name:"Sincronizado"},{id:"no",name:"Não sincronizado"}]},
             productId: { name: "Produto", items: options.data?.catalog?.products },
             planId: { name: "Plano", items: options.data?.catalog?.plans },
             actorId: { name: "Criado por", items: options.data?.team?.members.map((m) => ({ id: m.userId, name: m.name })) },
@@ -131,7 +137,7 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false }: PageP
               name: "Transportadora",
               items: options.data?.carriers?.carriers.map((c) => ({ id: c.id, name: c.carrierKey })),
             },
-            bucket: { name: "Coluna", items: posPagoV1.kanban.map((k) => ({ id: k.key, name: k.label })) },
+            bucket: { name: "Coluna", items: (exceptions?exceptionBuckets:posPagoV1.kanban).map((k) => ({ id: k.key, name: k.label })) },
             preset: {
               name: "Recorte",
               items: [
@@ -193,12 +199,14 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false }: PageP
         version={version}
         refresh={() => refresh((v) => v + 1)}
         view={view}
-        onColumn={(key) => apply("bucket", key)}
+
         counts={counts.loading ? [] : (counts.data?.buckets ?? [])}
       />
     </Card>
   );
 }
+
+export function Frustracoes(props:PageProps){return <Pedidos {...props} exceptions/>;}
 
 export function Devolucoes(props: PageProps) {
   return <Pedidos {...props} returnsOnly />;
@@ -212,7 +220,7 @@ function OrderResults({
   refresh,
   view,
   counts,
-  onColumn,
+
 }: {
   api: PageProps["api"];
   caps: string[];
@@ -220,15 +228,16 @@ function OrderResults({
   version: number;
   refresh: () => void;
   view: "board" | "table";
-  onColumn: (key: string) => void;
+
   counts: { key: string; label: string; count: number }[];
 }) {
   const [sel, setSel] = useState<string | null>(null);
+  const [columnPages,setColumnPages]=useState<Record<string,{rows:OrderRowT[];next:string|null}>>({});
   const [page, setPage] = useState<{ rows: OrderRowT[]; next: string | null } | null>(null);
   const fetchOrders = view === "table" ? api.reportOrders : api.orders;
   const list = useLoad(() => fetchOrders(undefined, query), [fetchOrders, version]);
   const more1 = useAction();
-  useEffect(() => setPage(null), [list.data]);
+  useEffect(() => {setPage(null);setColumnPages({});}, [list.data]);
   const rows = page?.rows ?? list.data?.orders ?? [];
   const next = page ? page.next : list.data?.nextCursor;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -241,10 +250,11 @@ function OrderResults({
       {list.loading && <Notice>Carregando pedidos…</Notice>}
       {view === "board" ? (
         <div className="orders-board">
-          {posPagoV1.kanban
+          {(query.board==="exceptions"?exceptionBuckets:posPagoV1.kanban)
             .filter((k) => !query.bucket || k.key === query.bucket)
             .map((k) => {
-              const cards = rows.filter((o) => o.buckets.includes(k.key));
+              const part=columnPages[k.key];
+              const cards = part?.rows??rows.filter((o) => o.buckets.includes(k.key));
               const total = counts.find((c) => c.key === k.key)?.count;
               return (
                 <section key={k.key}>
@@ -261,6 +271,8 @@ function OrderResults({
                       <span>
                         {label("shipping", o.shipping)} · {label("payment", o.payment)}
                       </span>
+                      <span>{o.customerPhone??"Sem telefone"}</span>
+                      {o.tags?.length>0 && <span>{o.tags.join(" · ")}</span>}
                       <small>
                         {o.trackingSynced ? "Rastreio sincronizado" : "Sem sincronização confirmada"}{" "}
                         {o.trackingSyncedAt && fmtDate(o.trackingSyncedAt)}
@@ -268,10 +280,11 @@ function OrderResults({
                     </button>
                   ))}
                   {total === 0 && <small>Nenhum pedido</small>}
-                  {!query.bucket && total !== undefined && total > cards.length && (
-                    <Button kind="secondary" onClick={() => onColumn(k.key)}>
-                      Ver todos ({total})
-                    </Button>
+                  {(part?part.next:total!==undefined && total>cards.length) && (
+                    <Button kind="secondary" disabled={more1.busy || list.loading} onClick={()=>more1.run(async()=>{
+                      const result=await api.orders(part?.next??undefined,{...query,bucket:k.key,limit:String(part?50:Math.min(200,cards.length+50))});
+                      setColumnPages(p=>({...p,[k.key]:{rows:[...(part?.rows??[]),...result.orders],next:result.nextCursor}}));
+                    })}>Carregar mais em {k.label}</Button>
                   )}
                 </section>
               );
@@ -292,6 +305,17 @@ function OrderResults({
                 </button>
               ),
             },
+            {head:"Pedido",cell:o=>o.externalId??o.id},
+            {head:"Autor",cell:o=>o.authorName??"Sem identificação"},
+            {head:"Produto",cell:o=>o.productName??"-"},
+            {head:"Pago em",cell:o=>fmtDate(o.paidAt)},
+            ...(query.preset==="returned"?[
+              {head:"Devolução",cell:(o:OrderRowT)=>o.returnId??"-"},
+              {head:"Rastreio",cell:(o:OrderRowT)=>o.trackingCode??"-"},
+              {head:"Qtd. devolvida",cell:(o:OrderRowT)=>o.qtyReturned??0},
+              {head:"Qtd. descartada",cell:(o:OrderRowT)=>o.qtyDiscarded??0},
+              {head:"Registrada em",cell:(o:OrderRowT)=>fmtDate(o.returnedAt)}
+            ]:[]),
             { head: "Telefone", cell: (o) => o.customerPhone ?? "-" },
             { head: "Total", align: "right", cell: (o) => formatBrl(o.totalCents) },
             { head: "Plataforma", cell: (o) => <Badge>{label("platform", o.platform)}</Badge> },
@@ -303,7 +327,7 @@ function OrderResults({
           ]}
         />
       )}
-      {next && (
+      {view==="table" && next && (
         <Button
           kind="secondary"
           disabled={more1.busy}
@@ -331,8 +355,10 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
   const cat = useLoad(() => api.products(), [api]);
   const aff = useLoad(() => api.affiliates().catch(() => ({ affiliates: [] })), [api]);
   const act = useAction();
-  const [f, setF] = useState({ scheduledFor:"", externalId:"", planId: "", affiliateId: "", name: "", cpf: "", phone: "", email: "", total: "", zip: "", uf: "", city: "", street: "", number: "", district: "" });
+  const [f, setF] = useState({ scheduledFor:"", externalId:"", complement:"", planId: "", affiliateId: "", name: "", cpf: "", phone: "", email: "", total: "", zip: "", uf: "", city: "", street: "", number: "", district: "" });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const [cpfChecked,setCpfChecked]=useState("");
+  const [product,setProduct]=useState("");
   const [afterPay,setAfterPay]=useState(true);
   const intent=useRef({body:"",key:""});
   const cents = f.total ? parseMoneyToCents(f.total) : undefined;
@@ -341,7 +367,7 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
     <form onSubmit={(e) => { e.preventDefault(); act.run(async () => {
       const body = {afterPay,scheduledFor:f.scheduledFor || undefined,externalId:f.externalId || undefined, planId: f.planId, affiliateId: f.affiliateId || undefined, totalCents: total ?? undefined,
         customer: { name: f.name, cpf: f.cpf || undefined, phone: f.phone || undefined, email: f.email || undefined,
-          address: { zip: f.zip, uf: f.uf.toUpperCase(), city: f.city, street: f.street, number: f.number, district: f.district } } };
+          address: { zip: f.zip, uf: f.uf.toUpperCase(), city: f.city, street: f.street, number: f.number, district: f.district,complement:f.complement } } };
       const snapshot=JSON.stringify(body);
       if (snapshot!==intent.current.body) intent.current={body:snapshot,key:crypto.randomUUID()};
       await api.createOrder(body,intent.current.key);
@@ -351,19 +377,21 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
         <h3 className="form-section">Pedido</h3><Field label="Modalidade"><Select value={afterPay?"pos":"pre"} onChange={e=>setAfterPay(e.target.value==="pos")}><option value="pos">Pós-pago</option><option value="pre">Antecipado</option></Select></Field>
         <Field label="Liberação agendada"><Input type="date" value={f.scheduledFor} onChange={set("scheduledFor")}/></Field>
         <Field label="Referência externa"><Input maxLength={120} value={f.externalId} onChange={set("externalId")}/></Field>
-        <Field label="Plano"><Select required value={f.planId} onChange={set("planId")}><option value="">Selecione…</option>{cat.data?.plans.filter((p) => p.active && cat.data?.products.some(product=>product.id===p.productId && product.active)).map((p) => <option key={p.id} value={p.id}>{p.name}: {formatBrl(p.priceCents)}</option>)}</Select></Field>
+        <Field label="Produto"><Select required value={product} onChange={e=>{setProduct(e.target.value);setF({...f,planId:""});}}><option value="">Selecione…</option>{cat.data?.products.filter(p=>p.active).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+        <Field label="Plano"><Select disabled={!product} required value={f.planId} onChange={set("planId")}><option value="">Selecione…</option>{cat.data?.plans.filter((p) => p.active && p.productId===product).map((p) => <option key={p.id} value={p.id}>{p.name}: {formatBrl(p.priceCents)}</option>)}</Select></Field>
         <Field label="Afiliado (opcional)"><Select value={f.affiliateId} onChange={set("affiliateId")}><option value="">Nenhum</option>{aff.data?.affiliates.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
         <Field label="Total (vazio = preço do plano)"><Input value={f.total} onChange={set("total")} inputMode="decimal" placeholder="197,90" aria-invalid={f.total !== "" && total === null} />{f.total && total===null && <small>Informe o valor em reais com até duas casas decimais.</small>}</Field>
         <h3 className="form-section">Cliente</h3><Field label="Nome"><Input required value={f.name} onChange={set("name")} /></Field>
         <Field label="CPF"><Input value={f.cpf} onChange={set("cpf")} inputMode="numeric" aria-invalid={!!f.cpf && !isValidCpf(f.cpf)} />{f.cpf && !isValidCpf(f.cpf) && <small>CPF inválido</small>}</Field>
+        <div><Button type="button" kind="secondary" disabled={!f.cpf} onClick={()=>setCpfChecked(f.cpf)}>Validar CPF</Button>{cpfChecked===f.cpf && !!cpfChecked && <Notice kind={isValidCpf(f.cpf)?"ok":"error"}>{isValidCpf(f.cpf)?"Dígitos do CPF válidos.":"CPF inválido."}</Notice>}</div>
         <Field label="Telefone"><Input value={f.phone} onChange={set("phone")} inputMode="tel" /></Field>
         <Field label="E-mail"><Input type="email" value={f.email} onChange={set("email")} /></Field>
         <h3 className="form-section">Endereço</h3><Field label="CEP"><Input value={f.zip} onChange={set("zip")} /></Field><Field label="UF"><Input maxLength={2} value={f.uf} onChange={set("uf")} /></Field>
         <Field label="Cidade"><Input value={f.city} onChange={set("city")} /></Field><Field label="Rua"><Input value={f.street} onChange={set("street")} /></Field>
-        <Field label="Número"><Input value={f.number} onChange={set("number")} /></Field><Field label="Bairro"><Input value={f.district} onChange={set("district")} /></Field>
+        <Field label="Número"><Input value={f.number} onChange={set("number")} /></Field><Field label="Complemento"><Input value={f.complement} onChange={set("complement")}/></Field><Field label="Bairro"><Input value={f.district} onChange={set("district")} /></Field>
       </div>
       {cat.error && <Notice kind="error">{cat.error}</Notice>}
-      <Button type="submit" disabled={act.busy || (!!f.cpf && !isValidCpf(f.cpf)) || (f.total !== "" && total === null)}>Criar pedido</Button><ActionMsg msg={act.msg} />
+      <Button type="submit" disabled={!f.planId || act.busy || (!!f.cpf && !isValidCpf(f.cpf)) || (f.total !== "" && total === null)}>Criar pedido</Button><ActionMsg msg={act.msg} />
     </form>
   );
 }
@@ -371,6 +399,8 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
 function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api"]; id: string; caps: string[]; onClose: () => void; onChanged: () => void }) {
   const d = useLoad(() => api.order(id), [api, id]);
   const act = useAction();
+  const [contact,setContact]=useState("");
+  const [tagsText,setTagsText]=useState<string|null>(null);
   const [reason,setReason]=useState("");
   const [cpf, setCpf] = useState<string | null>(null);
   const o = d.data;
@@ -385,6 +415,14 @@ function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api
       {o && <>
         <h3>Cliente</h3><p>{o.customerName} · {o.phone ?? "sem telefone"} · {o.email ?? "sem e-mail"} · CPF {cpf ?? o.cpf ?? "-"}{" "}
           {can("orders.edit") && o.cpf && !cpf && <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => setCpf((await api.revealCpf(id)).cpf))}>Revelar (auditado)</Button>}</p>
+        {o.phone && can("orders.edit") && (contact?<div className="order-tools"><span>{contact}</span>
+          <Button kind="secondary" onClick={()=>act.run(()=>navigator.clipboard.writeText(contact),"Telefone copiado.")}>Copiar telefone</Button>
+          <a href={"https://wa.me/"+contact.replace(/\D/g,"").replace(/^(\d{10,11})$/,"55$1")} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a></div>
+          :<Button kind="secondary" disabled={act.busy} onClick={()=>act.run(async()=>setContact((await api.contactPhone(id)).phone))}>Acessar telefone para contato</Button>)}
+        <h3>Tags</h3><p>{o.tags?.join(" · ")||"Sem tags"}</p>
+        {can("orders.edit") && (tagsText===null?<Button kind="secondary" onClick={()=>setTagsText(o.tags.join(", "))}>Gerenciar tags</Button>:
+          <form onSubmit={e=>{e.preventDefault();act.run(async()=>{try{await api.updateTags(id,tagsText.split(",").map(t=>t.trim()).filter(Boolean),o.tags);}finally{refresh();}setTagsText(null);},"Tags salvas.");}}>
+          <Field label="Tags separadas por vírgula"><Input value={tagsText} onChange={e=>setTagsText(e.target.value)}/></Field><Button disabled={act.busy}>Salvar tags</Button></form>)}
         <h3>Pedido</h3><p>{o.externalId??o.id} · {formatBrl(o.totalCents)} · {o.afterPay?"Pós-pago":"Antecipado"} {o.scheduledFor && "· Liberação em "+o.scheduledFor.split("-").reverse().join("/")}</p>
         <p>Plataforma <Badge>{label("platform", o.platform)}</Badge> Pagamento <Badge>{label("payment", o.payment)}</Badge> Transporte <Badge>{label("shipping", o.shipping)}</Badge> {o.releasedAt ? <Badge tone="ok">Estoque liberado</Badge> : <Badge tone="warn">Estoque não liberado</Badge>}</p>
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap", marginBottom: "var(--space-3)" }}>

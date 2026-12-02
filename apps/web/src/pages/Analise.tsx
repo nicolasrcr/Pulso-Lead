@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Button, Card, Field, Input, Notice, Select, Table, fmtDate, useLoad } from "../ui";
+import { Button, Card, saveTextFile,useAction,ActionMsg, Field, Input, Notice, Select, Table, fmtDate, useLoad } from "../ui";
 import type { ApiClient } from "../api";
 import { formatBrl } from "../format";
 
-const indicators = { orders: "Pedidos", paid: "Pagos", delivered: "Entregues", overdue: "Inadimplentes", returned: "Devoluções" };
+const indicators = {sent:"Enviados",pending:"Pagamentos pendentes",failed_delivery:"Falha de entrega",frustrated:"Frustrados",out_for_delivery:"Saiu para entrega", orders: "Pedidos", paid: "Pagos", delivered: "Entregues", overdue: "Inadimplentes", returned: "Devoluções" };
 export function Analise({
   api,
   onReport,
@@ -33,7 +33,11 @@ export function Analise({
   if (from) filters.from = from;
   if (to) filters.to = to;
   const summary = useLoad(() => api.reportSummary(filters), [api, from, to, dimensions]);
-  const ranking = useLoad(() => api.rankings({ ...filters, group, sort }), [api, from, to, dimensions, group, sort]);
+  const download=useAction();
+  const [pagination,setPagination]=useState({scope:"",page:1});
+  const scope=JSON.stringify([filters,group,sort]);
+  const page=pagination.scope===scope?pagination.page:1;
+  const ranking = useLoad(() => api.rankings({ ...filters, group, sort,page:String(page) }), [api, from, to, dimensions, group, sort,page]);
   return (
     <Card title="Análise de pedidos">
       <div className="order-tools">
@@ -46,6 +50,7 @@ export function Analise({
       </div>
       <div className="order-filters">
         {Object.entries({
+          operation:{label:"Operação",items:[{id:"internal",name:"Internos"},{id:"affiliate",name:"Afiliados"}]},
           productId: { label: "Produto", items: catalog.data?.products },
           actorId: { label: "Criado por", items: team.data?.members.map((m) => ({ id: m.userId, name: m.name })) },
           carrierId: { label: "Transportadora", items: carriers.data?.carriers.map((c) => ({ id: c.id, name: c.carrierKey })) },
@@ -98,6 +103,8 @@ export function Analise({
                 : summary.data.days.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " dias"}{" "}
               · Amostra: {summary.data.sample} pedidos
             </p>
+            <details><summary>Prazo de entrega por UF</summary><Table rows={summary.data.byUf} rowKey={r=>r.uf??"sem-uf"} cols={[
+              {head:"UF",cell:r=>r.uf??"Sem UF"},{head:"Entregas na amostra",cell:r=>r.sample},{head:"Dias corridos",cell:r=>r.days.toLocaleString("pt-BR",{maximumFractionDigits:1})}]}/></details>
             <details>
               <summary>Faturamento por dia de criação</summary>
               <Table
@@ -127,10 +134,18 @@ export function Analise({
         <Field label="Ordenar por">
           <Select value={sort} onChange={(e) => setSort(e.target.value)}>
             <option value="orders">Quantidade</option>
-            <option value="gross">Valor bruto</option>
+            <option value="gross">Valor bruto</option><option value="paid">Pagos</option><option value="conversion">Conversão</option>
+            <option value="frustration">Frustração</option><option value="after">Pós-pagos</option><option value="pre">Antecipados</option><option value="ticket">Ticket médio</option>
           </Select>
         </Field>
       </div>
+      <div className="order-tools">
+        <Button kind="secondary" disabled={download.busy} onClick={()=>download.run(async()=>{
+          const file=await api.download("/v1/rankings?"+new URLSearchParams({...filters,group,sort,format:"csv"}));saveTextFile(file.filename,file.text);
+        })}>Exportar ranking</Button>
+        {page>1 && <Button onClick={()=>setPagination({scope,page:page-1})}>Página anterior</Button>}
+        {ranking.data?.more && <Button disabled={ranking.loading} onClick={()=>setPagination({scope,page:page+1})}>Próxima página</Button>}
+      </div><ActionMsg msg={download.msg}/>
       {ranking.error && <Notice kind="error">{ranking.error}</Notice>}
       {ranking.loading ? (
         <Notice>Carregando ranking…</Notice>
@@ -142,6 +157,10 @@ export function Analise({
             cols={[
               { head: "Nome", cell: (r) => r.name ?? "Sem identificação" },
               { head: "Pedidos", cell: (r) => r.orders },
+              {head:"Pagos",cell:r=>r.paid},{head:"Pós-pagos",cell:r=>r.afterPay},{head:"Antecipados",cell:r=>r.prepaid},
+              {head:"Conversão em pagamento",cell:r=>(r.paid/r.orders).toLocaleString("pt-BR",{style:"percent",maximumFractionDigits:1})},
+              {head:"Frustração",cell:r=>(r.frustrated/r.orders).toLocaleString("pt-BR",{style:"percent",maximumFractionDigits:1})},
+              {head:"Ticket médio",cell:r=>formatBrl(r.ticketCents)},
               { head: "Valor bruto", cell: (r) => formatBrl(Number(r.gross)) },
             ]}
           />

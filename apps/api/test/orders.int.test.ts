@@ -241,4 +241,47 @@ run("API — catálogo, estoque e pedidos (Postgres real, papel app_user)", () =
     const me = (await get(boss, "/v1/me")).json();
     expect(me.projects.find((p: { id: string }) => p.id === a1).ordersView).toBe("table");
   });
+  it("projeta uma entrega frustrada sem perder o estado logístico e reconcilia o recorte",async()=>{
+    const ref=uniq("excecao");
+    const created=await order(boss,planA1,{externalId:ref});
+    const id=created.json().id;
+    await admin.query("update order_status set platform_status='frustrado',shipping_status='entregue' where order_id=$1",[id]);
+    const filters={board:"exceptions",search:ref,operation:"internal",paymentType:"after"};
+    const cards=(await post(boss,"/v1/orders/search",filters)).json().orders;
+    expect(cards).toMatchObject([{id,shipping:"entregue",buckets:["frustrados"]}]);
+    const counts=(await post(boss,"/v1/kanban/search",filters)).json();
+    expect(counts.total).toBe(1);
+    expect(counts.buckets.find((b:{key:string})=>b.key==="frustrados").count).toBe(1);
+    expect((await post(boss,"/v1/export/orders.csv",filters)).body).toContain(ref);
+    expect((await post(op1,"/v1/orders/search",filters)).json().orders).toHaveLength(0);
+    const tag=(previous:string[])=>app.inject({method:"PATCH",url:"/v1/orders/"+id+"/tags",headers:boss.headers,payload:{tags:["Prioridade"],previous}});
+    expect((await tag([])).statusCode).toBe(200);
+    expect((await tag([])).statusCode).toBe(409);
+    expect((await post(boss,"/v1/orders/search",{...filters,tag:"Prioridade"})).json().orders).toHaveLength(1);
+  });
+  it("publica avisos por projeto, com ciência individual e idempotente",async()=>{
+    const body={title:"Atualização",category:"Operação",body:"Conferir o quadro",urgent:true};
+    expect((await post(op1,"/v1/notices",body)).statusCode).toBe(403);
+    const notice=await post(boss,"/v1/notices",body);
+    expect(notice.statusCode).toBe(201);
+    const id=notice.json().id;
+    expect((await get(op1,"/v1/notices?q=quadro")).json().notices).toMatchObject([{id,acknowledged:false}]);
+    expect((await get(op1,"/v1/notices/urgent")).json().count).toBe(1);
+    for(let n=0;n<2;n++)expect((await post(op1,"/v1/notices/"+id+"/acknowledge")).statusCode).toBe(204);
+    expect((await get(op1,"/v1/notices/urgent")).json().count).toBe(0);
+    expect((await get(op1b,"/v1/notices/urgent")).json().count).toBe(1);
+    expect((await post(op2,"/v1/notices/"+id+"/acknowledge")).statusCode).toBe(404);
+  });
+  it("mantém o telefone mascarado no cartão e audita o contato autorizado",async()=>{
+    const id=(await order(boss,planA1)).json().id;
+    expect((await post(op1,"/v1/orders/"+id+"/contact-phone")).statusCode).toBe(403);
+    const result=await post(boss,"/v1/orders/"+id+"/contact-phone");
+    expect(result.json().phone).toBe("61999991234");
+    expect(result.headers["cache-control"]).toBe("no-store");
+    expect((await admin.query("select 1 from audit_log where action='order.contact_phone' and entity_id=$1",[id])).rowCount).toBe(1);
+    const csv=await get(boss,"/v1/rankings?group=product&sort=conversion&format=csv");
+    expect(csv.statusCode).toBe(200);
+    expect(csv.body).toContain("ticketCents");
+    expect((await get(op1,"/v1/rankings?group=product")).statusCode).toBe(200);
+  });
 });
