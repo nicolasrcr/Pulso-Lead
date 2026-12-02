@@ -159,6 +159,12 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/node@22.20.5)
 
+  workers/jobs:
+    dependencies:
+      '@pulso/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+
 packages:
 
   '@babel/code-frame@7.29.7':
