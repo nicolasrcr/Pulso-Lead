@@ -1,17 +1,24 @@
-import type { CarrierAdapter, CarrierEvent, Quote, QuoteInput, Shipment, ShipmentInput } from "@pulso/domain";
+import type { CarrierAdapter, CarrierEvent, Label, Quote, QuoteInput, Shipment, ShipmentInput } from "@pulso/domain";
 import { headerDigest, businessDigest, type JtCredentials } from "./digest";
-import { buildAddOrder, buildCancel, type JtSender } from "./payload";
-import { normalizeJtEvent } from "./events";
+import { buildAddOrder, buildCancel, buildCheckFreight, buildGetOrders, buildPrintOrder, buildSubscribeTrace, buildTrace, decimalToCents, JtValidationError, type JtSender } from "./payload";
+import { jtRawCode, normalizeJtEvent, parseJtTime } from "./events";
 
 export const JT_HOSTS = { homolog: "https://demoopenapi.jtjms-br.com", production: "https://openapi.jtjms-br.com" } as const;
 
-/** addOrder é o único path confirmado em homologação real; os demais são NÃO HOMOLOGADOS e sobrescrevíveis. */
+/** Paths oficiais (documentação J&T Open Platform BR). Todos sobrescrevíveis por conta, se a J&T mudar algum. */
 export const JT_PATHS = {
   addOrder: "/webopenplatformapi/api/order/addOrder",
   cancelOrder: "/webopenplatformapi/api/order/cancelOrder",
-  checkFreight: "/webopenplatformapi/api/order/checkFreight",
+  getOrders: "/webopenplatformapi/api/order/getOrders",
+  printOrder: "/webopenplatformapi/api/order/printOrder",
+  checkFreight: "/webopenplatformapi/api/spmComCost/getComCostAndTime",
   trackingQuery: "/webopenplatformapi/api/logistics/trace",
+  subscribeTrace: "/webopenplatformapi/api/trace/subscribe",
 };
+
+/** Status do pedido na J&T (`getOrders.orderStatus`). */
+export const JT_ORDER_STATUS = { "100": "nao_despachado", "101": "despachado_base", "102": "despachado_vendedor", "103": "coletado", "104": "cancelado" } as const;
+export interface JtOrderInfo { billCode?: string; txlogisticId?: string; orderStatus: string; status: (typeof JT_ORDER_STATUS)[keyof typeof JT_ORDER_STATUS] | "desconhecido"; raw: Record<string, unknown> }
 
 export interface JtRequest { url: string; headers: Record<string, string>; body: string }
 export interface JtResponse { status: number; json: unknown }
@@ -66,13 +73,13 @@ export class JtAdapter implements CarrierAdapter {
   }
 
   async quote(i: QuoteInput): Promise<Quote> {
-    const j = await this.call(this.o.paths?.checkFreight ?? JT_PATHS.checkFreight, {
-      customerCode: this.o.credentials.customerCode, digest: businessDigest(this.o.credentials),
-      sendSite: i.origin.zip.replace(/\D/g, ""), destAreaCode: i.destination.zip.replace(/\D/g, ""),
-      weight: String(i.parcel.weightGrams / 1000),
-    });
+    const j = await this.call(this.o.paths?.checkFreight ?? JT_PATHS.checkFreight, buildCheckFreight(this.o.credentials, {
+      originZip: i.origin.zip, destinationZip: i.destination.zip, weightGrams: i.parcel.weightGrams,
+    }));
     const d = (j.data ?? {}) as Obj;
-    return { carrierKey: this.key, priceCents: Math.round(Number(d.freight) * 100), etaDays: Number(d.days ?? d.eta) };
+    const etaDays = Number(d.aging);
+    if (d.cost === undefined || !Number.isFinite(etaDays)) throw new JtApiError("resposta_invalida", "cotação sem cost/aging");
+    return { carrierKey: this.key, priceCents: decimalToCents(d.cost), etaDays };
   }
 
   async createShipment(i: ShipmentInput): Promise<Shipment> {
@@ -84,6 +91,28 @@ export class JtAdapter implements CarrierAdapter {
     return { trackingCode: code, labelUrl: `${this.o.labelBaseUrl.replace(/\/$/, "")}/${encodeURIComponent(code)}.pdf` };
   }
 
+  /** Até 30 códigos por consulta (limite do trace). Códigos sem resposta voltam com lista vazia. */
+  async trackMany(trackingCodes: string[]): Promise<Map<string, CarrierEvent[]>> {
+    const out = new Map<string, CarrierEvent[]>(trackingCodes.map((c) => [c, []]));
+    for (let k = 0; k < trackingCodes.length; k += 30) {
+      const chunk = trackingCodes.slice(k, k + 30);
+      const j = await this.call(this.o.paths?.trackingQuery ?? JT_PATHS.trackingQuery, buildTrace(this.o.credentials, chunk));
+      const rows = (Array.isArray(j.data) ? j.data : j.data ? [j.data] : []) as Obj[];
+      for (const row of rows) {
+        // Consulta de 1 código: aceita resposta sem billCode (a ligação é inequívoca).
+        const code = String(row.billCode ?? (chunk.length === 1 ? chunk[0] : ""));
+        if (!out.has(code)) continue;
+        const details = (row.details ?? []) as Obj[];
+        out.set(code, details
+          .map((d) => this.normalizeEvent({ code: jtRawCode(d), occurredAt: parseJtTime(d.scanTime), trackingCode: code }))
+          .filter((e) => !Number.isNaN(e.occurredAt.getTime()))
+          .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime()));
+      }
+    }
+    return out;
+  }
+  /** Registra o txlogisticId do envio (prefixo + id do pedido) para cancelar sem depender de consulta ao banco. */
+  rememberShipment(trackingCode: string, orderId: string): void { this.tx.set(trackingCode, `${this.o.txPrefix ?? "PL-"}${orderId}`); }
   async cancel(trackingCode: string): Promise<{ cancelled: boolean }> {
     if (this.cancelled.has(trackingCode)) return { cancelled: false };
     const txId = this.tx.get(trackingCode) ?? (await this.o.resolveTxId?.(trackingCode));
@@ -94,14 +123,46 @@ export class JtAdapter implements CarrierAdapter {
   }
 
   async track(trackingCode: string): Promise<CarrierEvent[]> {
-    const j = await this.call(this.o.paths?.trackingQuery ?? JT_PATHS.trackingQuery, {
-      billCodes: trackingCode, customerCode: this.o.credentials.customerCode, digest: businessDigest(this.o.credentials),
-    });
+    const j = await this.call(this.o.paths?.trackingQuery ?? JT_PATHS.trackingQuery, buildTrace(this.o.credentials, [trackingCode]));
     const list = (j.data?.[0]?.details ?? j.data?.details ?? []) as Obj[];
     return list
-      .map((d) => this.normalizeEvent({ code: String(d.scanType ?? d.status ?? ""), occurredAt: new Date(String(d.scanTime).replace(" ", "T") + "-03:00"), trackingCode }))
+      .map((d) => this.normalizeEvent({ code: jtRawCode(d), occurredAt: parseJtTime(d.scanTime), trackingCode }))
       .filter((e) => !Number.isNaN(e.occurredAt.getTime()))
       .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+  }
+
+  /** waybill (printOrder): devolve o PDF da etiqueta (`base64EncodeContent`). `printSize` 0 simples · 1 duas por folha · 2 A4. */
+  async getLabel(trackingCode: string, printSize: 0 | 1 | 2 = 0): Promise<Label> {
+    const j = await this.call(this.o.paths?.printOrder ?? JT_PATHS.printOrder, buildPrintOrder(this.o.credentials, trackingCode, printSize));
+    const b64 = j.data?.base64EncodeContent;
+    if (typeof b64 !== "string" || !b64) throw new JtApiError("sem_etiqueta", "resposta sem base64EncodeContent");
+    const pdf = Buffer.from(b64, "base64");
+    if (pdf.subarray(0, 4).toString("latin1") !== "%PDF") throw new JtApiError("etiqueta_invalida", "conteúdo não é um PDF");
+    return { trackingCode: String(j.data?.billCode ?? trackingCode), pdf };
+  }
+
+  /** getOrders: consulta o pedido já criado (resolve "perdi o billCode"). Retorna null se a J&T não o conhece (999002000). */
+  async getOrder(id: string, by: "txlogisticId" | "billCode" = "txlogisticId"): Promise<JtOrderInfo | null> {
+    let j: Obj;
+    try { j = await this.call(this.o.paths?.getOrders ?? JT_PATHS.getOrders, buildGetOrders(this.o.credentials, by, [id])); }
+    catch (e) { if (e instanceof JtApiError && e.code === "999002000") return null; throw e; }
+    const row = (Array.isArray(j.data) ? j.data[0] : j.data) as Obj | undefined;
+    if (!row) return null;
+    const orderStatus = String(row.orderStatus ?? "");
+    return {
+      billCode: row.billCode ? String(row.billCode) : undefined, txlogisticId: row.txlogisticId ? String(row.txlogisticId) : (row.customerId ? String(row.customerId) : undefined),
+      orderStatus, status: (JT_ORDER_STATUS as Record<string, JtOrderInfo["status"]>)[orderStatus] ?? "desconhecido", raw: row,
+    };
+  }
+
+  /** trace/subscribe: a J&T passa a empurrar a trajetória desses waybills para a URL cadastrada na conta. Devolve os aceitos. */
+  async subscribeTracking(trackingCodes: string[]): Promise<string[]> {
+    const ok: string[] = [];
+    for (let k = 0; k < trackingCodes.length; k += 1000) {
+      const j = await this.call(this.o.paths?.subscribeTrace ?? JT_PATHS.subscribeTrace, buildSubscribeTrace(this.o.credentials.apiAccount, trackingCodes.slice(k, k + 1000)));
+      ok.push(...((j.data?.successWaybillCodes ?? []) as string[]));
+    }
+    return ok;
   }
 
   normalizeEvent(raw: { code: string; occurredAt: Date; trackingCode: string }): CarrierEvent { return normalizeJtEvent(raw); }
