@@ -42,10 +42,29 @@ export interface JtAdapterOptions {
   now?: () => number;
 }
 
-export const fetchTransport: JtTransport = async (req) => {
-  const r = await fetch(req.url, { method: "POST", headers: req.headers, body: req.body, redirect: "manual" });
-  return { status: r.status, json: await r.json().catch(() => ({})) };
-};
+/** Tempo máximo (cabeçalho + corpo) de uma chamada à J&T. Sem isso, uma J&T lenta prende a requisição ou o job de rastreio. */
+export const JT_TIMEOUT_MS = 15_000;
+
+/**
+ * Transporte HTTP real. Timeout cobre a resposta inteira (o signal também interrompe a leitura do corpo).
+ * Sem retry aqui: addOrder não é comprovadamente idempotente na J&T; quem decide repetir é o chamador.
+ */
+export function makeFetchTransport(o: { timeoutMs?: number; fetchImpl?: typeof fetch } = {}): JtTransport {
+  const f = o.fetchImpl ?? fetch;
+  const timeoutMs = o.timeoutMs ?? JT_TIMEOUT_MS;
+  return async (req) => {
+    try {
+      const r = await f(req.url, { method: "POST", headers: req.headers, body: req.body, redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
+      return { status: r.status, json: await r.json().catch((e) => { if (isAbort(e)) throw e; return {}; }) };
+    } catch (e) {
+      if (isAbort(e)) throw new JtApiError("timeout", `sem resposta em ${timeoutMs} ms`);
+      throw new JtApiError("rede", "falha ao contatar a J&T");
+    }
+  };
+}
+const isAbort = (e: unknown) => e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+
+export const fetchTransport: JtTransport = makeFetchTransport();
 
 type Obj = Record<string, any>;
 
