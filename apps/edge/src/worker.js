@@ -18,15 +18,16 @@ const newPool = (e) => {
   pool.options.maxUses = 1;
   return pool;
 };
-const labelBaseUrl = (e) => e.LABEL_BASE_URL ?? "https://labels.invalid/l";
+// Sem LABEL_BASE_URL, as etiquetas apontam para o próprio Worker. O cron não cria envios, então não precisa de origem.
+const labelBaseUrl = (e, origin = "https://labels.invalid") => e.LABEL_BASE_URL ?? `${origin}/v1/labels`;
 const list = (v) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 
 // Inicialização preguiçosa, uma vez por isolate. O find-my-way tem patch (patches/) para não usar new Function.
 let ready;
-async function boot() {
+async function boot(origin) {
   const app = buildApp({
     pool: newPool(env), cpfKey: env.CPF_KEY, rateLimit: { authPerMin: 20, publicPerMin: 120 },
-    systemUserId: env.SYSTEM_USER_ID, ingestToken: env.INGEST_FORWARD_TOKEN, labelBaseUrl: labelBaseUrl(env),
+    systemUserId: env.SYSTEM_USER_ID, ingestToken: env.INGEST_FORWARD_TOKEN, labelBaseUrl: labelBaseUrl(env, origin),
     approvedProviders: list(env.APPROVED_SALES_PROVIDERS), corsOrigins: list(env.CORS_ORIGINS),
   });
   await app.ready();
@@ -36,10 +37,10 @@ async function boot() {
 
 export default {
   async fetch(request, e, ctx) {
-    const { pathname } = new URL(request.url);
+    const { pathname, origin } = new URL(request.url);
     if (pathname.startsWith("/v1/") || pathname.startsWith("/internal/") || pathname === "/health" || pathname === "/ready") {
       if (!e.DATABASE_URL || !e.CPF_KEY) return Response.json({ error: "not_configured" }, { status: 503 });
-      ready ??= boot().catch((err) => { ready = undefined; throw err; });
+      ready ??= boot(origin).catch((err) => { ready = undefined; throw err; });
       return (await ready).fetch(request, e, ctx);
     }
     return e.ASSETS.fetch(request);
