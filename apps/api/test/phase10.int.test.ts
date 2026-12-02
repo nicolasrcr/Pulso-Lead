@@ -211,8 +211,10 @@ run("API — J&T completa: etiqueta PDF, assinatura de rastreio e pushes de stat
     });
     it("job de rastreio consulta os pedidos da mesma conta em UMA chamada e aplica os eventos", async () => {
       const a = await newShipped(), b = await newShipped();
+      // Outro arquivo de teste roda o job global no mesmo banco e pode ter acabado de consultar `a`.
+      await admin.query("update orders set tracking_polled_at = now() where id = $1", [a.id]);
       traceCalls = [];
-      await syncTrackingAll(pool, { systemUserId: sys, carriers: makeCarrierFactory(box, { labelBaseUrl: "https://app.exemplo.com/labels", transport }) });
+      await syncTrackingAll(pool, { systemUserId: sys, carriers: makeCarrierFactory(box, { labelBaseUrl: "https://app.exemplo.com/labels", transport }), minIntervalSec: 0 });
       const mine = traceCalls.filter((c) => c.includes(a.code) || c.includes(b.code));
       expect(mine).toHaveLength(1);
       expect(mine[0]).toEqual(expect.arrayContaining([a.code, b.code]));
