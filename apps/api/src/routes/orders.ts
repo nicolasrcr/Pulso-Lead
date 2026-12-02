@@ -121,7 +121,7 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
         orders: rows.map(({ _cursorAt, ...r }) => ({
           ...r,
           customerPhone: r.customerPhone ? maskPhone(r.customerPhone) : null,
-          buckets: deriveBuckets(t, { platform: r.platform, shipping: r.shipping, payment: r.payment }),
+          buckets: deriveBuckets(t, { platform: r.platform, shipping: r.shipping, payment: r.payment, pendingReview: r.releasedAt === null }),
         })),
         nextCursor:
           fetched.length > limit && last
@@ -247,8 +247,8 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
       const filter = orderQuery(req.method === "POST" ? (req.body ?? {}) : req.query, pid, all ? undefined : req.userId);
       const rows = (
         await c.query(
-          `select s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, count(*)::int as n
-           ${orderJoins} where ${filter.where} group by 1,2,3`,
+          `select s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, (o.released_at is null) as "pendingReview", count(*)::int as n
+           ${orderJoins} where ${filter.where} group by 1,2,3,4`,
           filter.params,
         )
       ).rows as { platform: string; shipping: string; payment: string; n: number }[];

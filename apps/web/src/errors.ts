@@ -7,6 +7,7 @@ const BY_CODE: Record<string, string> = {
   insufficient_stock: "Estoque insuficiente para liberar este pedido.",
   stale_state: "O pedido mudou enquanto você olhava. Atualize e tente de novo.",
   invalid_transition: "Essa mudança de status não é permitida.",
+  review_pending: "Autorize o pedido antes de gerar a etiqueta.",
   already_shipped: "Este pedido já tem etiqueta.",
   no_carrier: "Nenhuma transportadora ativa configurada.",
   carrier_rejected: "A transportadora recusou o envio. Confira NF, CEP, documento e peso.",

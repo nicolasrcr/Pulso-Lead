@@ -157,6 +157,8 @@ run("API — Fase 3: conectores de venda, transportadora J&T (mock), rastreio", 
       orderId = await mkOrder();
       expect((await post(boss2, `/v1/orders/${orderId}/shipment`, body)).statusCode).toBe(404); // outro projeto não enxerga
       expect((await post(op, `/v1/orders/${orderId}/shipment`, { ...body, invoice: { number: "1" } })).statusCode).toBe(400);
+      expect((await post(boss, `/v1/orders/${orderId}/shipment`, body)).json().error).toBe("review_pending");
+      await post(boss, `/v1/orders/${orderId}/release`);
       const r = await post(boss, `/v1/orders/${orderId}/shipment`, body);
       expect(r.statusCode).toBe(201);
       expect(r.json().trackingCode).toMatch(/^JTB/);
@@ -165,7 +167,7 @@ run("API — Fase 3: conectores de venda, transportadora J&T (mock), rastreio", 
       expect((await post(boss, `/v1/orders/${orderId}/shipment`, body)).statusCode).toBe(409);
     });
     it("recusa da transportadora vira 422 e não grava rastreio", async () => {
-      const o = await mkOrder();
+      const o = await mkOrder(); await post(boss, `/v1/orders/${o}/release`);
       const bad = await post(boss, `/v1/orders/${o}/shipment`, { ...body, invoice: { ...body.invoice, accessKey: "123" } });
       expect(bad.statusCode).toBe(422);
       expect((await admin.query("select tracking_code from orders where id = $1", [o])).rows[0].tracking_code).toBeNull();
@@ -191,7 +193,7 @@ run("API — Fase 3: conectores de venda, transportadora J&T (mock), rastreio", 
       expect(jtBodies.filter((b) => b.includes(code))).toEqual([]);
     });
     it("falha da transportadora no job registra erro no pedido e segue (não derruba o lote)", async () => {
-      const o = await mkOrder();
+      const o = await mkOrder(); await post(boss, `/v1/orders/${o}/release`);
       await post(boss, `/v1/orders/${o}/shipment`, body);
       const failing: JtTransport = async () => ({ status: 500, json: { code: "999", msg: "indisponível" } });
       const r = await syncTrackingAll(pool, { systemUserId: sys, carriers: makeCarrierFactory(box, { labelBaseUrl: "https://x.test", transport: failing }), minIntervalSec: 0 });
@@ -200,7 +202,7 @@ run("API — Fase 3: conectores de venda, transportadora J&T (mock), rastreio", 
     });
     it("rastreio roda em paralelo (até `concurrency`) e a falha de um pedido não afeta os outros", async () => {
       const ids: string[] = [];
-      for (let i = 0; i < 6; i++) { const o = await mkOrder(); await post(boss, `/v1/orders/${o}/shipment`, body); ids.push(o); }
+      for (let i = 0; i < 6; i++) { const o = await mkOrder(); await post(boss, `/v1/orders/${o}/release`); await post(boss, `/v1/orders/${o}/shipment`, body); ids.push(o); }
       const codes = Object.fromEntries((await admin.query("select id, tracking_code from orders where id = any($1::uuid[])", [ids])).rows.map((r) => [r.id, r.tracking_code as string]));
       const bad = ids[2]!;
       let running = 0, peak = 0;

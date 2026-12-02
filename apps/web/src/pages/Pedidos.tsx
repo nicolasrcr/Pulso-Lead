@@ -424,9 +424,9 @@ function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api
           <form onSubmit={e=>{e.preventDefault();act.run(async()=>{try{await api.updateTags(id,tagsText.split(",").map(t=>t.trim()).filter(Boolean),o.tags);}finally{refresh();}setTagsText(null);},"Tags salvas.");}}>
           <Field label="Tags separadas por vírgula"><Input value={tagsText} onChange={e=>setTagsText(e.target.value)}/></Field><Button disabled={act.busy}>Salvar tags</Button></form>)}
         <h3>Pedido</h3><p>{o.externalId??o.id} · {formatBrl(o.totalCents)} · {o.afterPay?"Pós-pago":"Antecipado"} {o.scheduledFor && "· Liberação em "+o.scheduledFor.split("-").reverse().join("/")}</p>
-        <p>Plataforma <Badge>{label("platform", o.platform)}</Badge> Pagamento <Badge>{label("payment", o.payment)}</Badge> Transporte <Badge>{label("shipping", o.shipping)}</Badge> {o.releasedAt ? <Badge tone="ok">Estoque liberado</Badge> : <Badge tone="warn">Estoque não liberado</Badge>}</p>
+        <p>Plataforma <Badge>{label("platform", o.platform)}</Badge> Pagamento <Badge>{label("payment", o.payment)}</Badge> Transporte <Badge>{label("shipping", o.shipping)}</Badge> {o.releasedAt ? <Badge tone="ok">Estoque liberado</Badge> : <Badge tone="warn">Pré-análise pendente</Badge>}</p>
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap", marginBottom: "var(--space-3)" }}>
-          {can("orders.edit") && !o.releasedAt && <Button disabled={act.busy} onClick={() => act.run(async () => { await api.releaseOrder(id); refresh(); }, "Estoque liberado.")}>Liberar estoque</Button>}
+          {can("orders.edit") && !o.releasedAt && <Button disabled={act.busy} onClick={() => act.run(async () => { await api.releaseOrder(id); refresh(); }, "Pedido autorizado e estoque liberado.")}>Autorizar e liberar estoque</Button>}
           {(can("orders.status.all") || can("billing.status") || (o.ownAfterDelivery && can("orders.status.own_after_delivery"))) && nextOf("payment", o.payment).map((to) => <Button key={`p${to}`} kind="secondary" disabled={act.busy} onClick={() => doTransition("payment", o.payment, to)}>Pagamento → {label("payment", to)}</Button>)}
           {(can("orders.status.all") || (o.ownAfterDelivery && can("orders.status.own_after_delivery"))) && nextOf("platform", o.platform).map((to) => <Button key={`s${to}`} kind="secondary" disabled={act.busy} onClick={() => doTransition("platform", o.platform, to)}>Plataforma → {label("platform", to)}</Button>)}
           {can("orders.edit") && <>
@@ -437,7 +437,7 @@ function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api
         </div>
         <h3>Pagamento</h3><p>{label("payment",o.payment)} {o.paidAt && fmtDate(o.paidAt)}</p>
         <h3>Transporte</h3><p>{label("shipping",o.shipping)} {o.deliveredAt && fmtDate(o.deliveredAt)}</p>
-        {can("orders.edit") && <Shipment api={api} id={id} onDone={refresh} />}
+        {can("orders.edit") && o.releasedAt && <Shipment api={api} id={id} onDone={refresh} />}
         {o.returnInfo && <section><h3>Devolução</h3><p>{o.returnInfo.restored?"Devolvido":"Descartado"} · {fmtDate(o.returnInfo.createdAt)} · {o.returnInfo.actorName??o.returnInfo.actorId??"Sem autor registrado"}</p><p>{o.returnInfo.reason??"Sem motivo registrado"}</p></section>}
         <h3>Histórico</h3>
         <Table rows={o.events} rowKey={(e) => `${e.at}${e.axis}${e.to}`} cols={[{ head: "Quando", cell: (e) => fmtDate(e.at) }, { head: "Eixo", cell: (e) => humanize(e.axis) }, { head: "De", cell: (e) => e.from ? humanize(e.from) : "-" }, { head: "Para", cell: (e) => humanize(e.to) }]} />

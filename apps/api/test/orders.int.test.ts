@@ -137,14 +137,18 @@ run("API — catálogo, estoque e pedidos (Postgres real, papel app_user)", () =
 
   it("liberação: baixa única mesmo com chamadas concorrentes; sem estoque = 409 e nada baixado", async () => {
     const id = (await order(op1, planA1)).json().id as string;
+    const review = (id: string) => post(boss, "/v1/orders/search", { search: id, bucket: "reportados" });
+    expect((await review(id)).json().orders[0].buckets).toContain("reportados");
     const rs = await Promise.all(Array.from({ length: 5 }, () => post(boss, `/v1/orders/${id}/release`)));
     expect(rs.every((r) => r.statusCode === 200)).toBe(true);
     expect(rs.filter((r) => r.json().released).length).toBe(1);
+    expect((await review(id)).json().orders).toEqual([]);
     const items = (await get(boss, "/v1/stock-items")).json().items as { sku: string; quantity: number }[];
     const q = (s: string) => items.find((i) => i.sku === s)!.quantity;
     expect([q("CAIXA"), q("FRASCO")]).toEqual([9, 1]);
     const big = (await order(op1, planA1x3)).json().id as string;
     expect((await post(boss, `/v1/orders/${big}/release`)).statusCode).toBe(409);
+    expect((await review(big)).json().orders).toHaveLength(1);
     const after = (await get(boss, "/v1/stock-items")).json().items as { sku: string; quantity: number }[];
     expect(after.find((i) => i.sku === "CAIXA")!.quantity).toBe(9);
     expect((await post(op1, `/v1/orders/${id}/release`)).statusCode).toBe(403);

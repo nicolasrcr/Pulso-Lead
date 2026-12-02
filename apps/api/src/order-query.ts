@@ -72,7 +72,7 @@ export function orderQuery(q: Record<string, string>, project: string, owner?: s
     conditions.push(presets[q.preset as keyof typeof presets]);
   }
   const matches = (refs: string[]) =>
-    `(array['platform:'||s.platform_status,'shipping:'||s.shipping_status,'payment:'||s.payment_status] && ${bind(refs)}::text[])`;
+    `(array['platform:'||s.platform_status,'shipping:'||s.shipping_status,'payment:'||s.payment_status,case when o.released_at is null then 'review:pending' end] && ${bind(refs)}::text[])`;
   if (q.board && q.board !== "exceptions") throw new HttpError(400, "invalid_board");
   const columns = q.board ? exceptionBuckets : posPagoV1.kanban;
   if (q.board) conditions.push(matches(columns.flatMap((column) => column.match)));

@@ -74,6 +74,7 @@ run("API — J&T completa: etiqueta PDF, assinatura de rastreio e pushes de stat
     expect((await post(boss, "/v1/carriers", { carrierKey: "jt", isDefault: true, credentials: creds })).statusCode).toBe(201);
     accountId = (await admin.query("select id from carrier_accounts where project_id = $1", [p1])).rows[0].id;
     orderId = (await post(boss, "/v1/orders", { planId: plan, customer: { name: "Cliente", cpf: "52998224725", phone: "61999991234", address: { zip: "01001-000", uf: "SP", city: "SAO PAULO", street: "PRACA SE", number: "1", district: "SE" } } })).json().id;
+    await post(boss, `/v1/orders/${orderId}/release`);
     const ship = await post(boss, `/v1/orders/${orderId}/shipment`, { parcel: { weightGrams: 800, lengthCm: 20, widthCm: 15, heightCm: 10 }, invoice: { number: "1", series: "1", accessKey: "0".repeat(44), issuedAt: "2026-11-01 10:00:00", issuerTaxId: "62333509000103" } });
     expect(ship.statusCode).toBe(201);
     billCode = ship.json().trackingCode;
@@ -167,6 +168,7 @@ run("API — J&T completa: etiqueta PDF, assinatura de rastreio e pushes de stat
   describe("cotação, cancelamento, assinatura automática e rastreio em lote", () => {
     const newShipped = async () => {
       const o = (await post(boss, "/v1/orders", { planId: plan, customer: { name: "Cli", cpf: "52998224725", phone: "61999991234", address: { zip: "01001-000", uf: "SP", city: "SAO PAULO", street: "PRACA SE", number: "1", district: "SE" } } })).json().id as string;
+      await post(boss, `/v1/orders/${o}/release`);
       const r = await post(boss, `/v1/orders/${o}/shipment`, { parcel: { weightGrams: 800, lengthCm: 20, widthCm: 15, heightCm: 10 }, invoice: { number: "1", series: "1", accessKey: "0".repeat(44), issuedAt: "2026-11-01 10:00:00", issuerTaxId: "62333509000103" } });
       expect(r.statusCode).toBe(201);
       return { id: o, code: r.json().trackingCode as string };
