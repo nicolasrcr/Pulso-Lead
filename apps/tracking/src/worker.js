@@ -1,5 +1,6 @@
 // Worker público de rastreio (white-label). Sem estado e sem PII: só consulta GET /v1/track/:code da API.
-// Variáveis: API_BASE (obrigatória), BRAND_NAME, BRAND_COLOR (hex). Não usa credenciais de nenhum tipo.
+// A API é alcançada pelo service binding "API"; sem ele, pela variável API_BASE. BRAND_NAME e BRAND_COLOR (hex) são opcionais.
+// Não usa credenciais de nenhum tipo.
 import { darkColors, readableOn, tokens } from "@pulso/ui";
 
 const LABELS = {
@@ -45,9 +46,12 @@ export default {
     const brand = env.BRAND_NAME ?? "Rastreio", color = env.BRAND_COLOR;
     const notFound = () => html(shell(brand, safeColor(color), message("Código de rastreio não encontrado.")), 404, { "cache-control": "no-store" });
     if (!/^[A-Za-z0-9-]{4,60}$/.test(code)) return notFound();
-    const doFetch = env.fetch ?? fetch;
+    const doFetch = env.API ? env.API.fetch.bind(env.API) : (env.fetch ?? fetch);
+    const base = env.API ? "https://api.interno" : env.API_BASE;
+    if (!base) return html(shell(brand, safeColor(color), message("Serviço indisponível. Tente novamente em instantes.")), 503, { "cache-control": "no-store" });
+    const ip = req.headers.get("cf-connecting-ip"); // mantém o limite de taxa por visitante
     let r;
-    try { r = await doFetch(`${env.API_BASE}/v1/track/${encodeURIComponent(code)}`, { redirect: "manual" }); }
+    try { r = await doFetch(`${base}/v1/track/${encodeURIComponent(code)}`, { redirect: "manual", ...(ip ? { headers: { "cf-connecting-ip": ip } } : {}) }); }
     catch { return html(shell(brand, safeColor(color), message("Serviço indisponível. Tente novamente em instantes.")), 503, { "cache-control": "no-store" }); }
     if (r.status === 404) return notFound();
     if (!r.ok) return html(shell(brand, safeColor(color), message("Serviço indisponível. Tente novamente em instantes.")), 502, { "cache-control": "no-store" });

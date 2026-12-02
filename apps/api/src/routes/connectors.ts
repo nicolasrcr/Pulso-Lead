@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, preHandlerAsyncHookHandler } from "fastify";
 import type pg from "pg";
 import { tx, UUID_RE } from "../db.ts";
@@ -6,8 +6,9 @@ import { granteeIn, need, HttpError } from "../authz.ts";
 import type { SecretBox } from "../webhooks/secret-box.ts";
 import type { CpfVault } from "../auth/cpf-vault.ts";
 import type { CarrierFactory } from "../carriers.ts";
-import { PROVIDERS, mapSale, type Provider } from "../sales/mappers.ts";
+import { PROVIDERS, type Provider } from "../sales/mappers.ts";
 import { processSaleEvent } from "../sales/processor.ts";
+import { ingestSale } from "../sales/ingest.ts";
 import { applyCarrierEvents } from "../tracking/sync.ts";
 import { audit } from "../audit.ts";
 
@@ -89,16 +90,7 @@ export function registerConnectorRoutes(app: FastifyInstance, pool: pg.Pool, aut
     if (!eq(given, d.box.open(conn.secretSealed))) return reply.code(401).send({ error: "unauthorized" });
     if (!approved(conn.provider)) return reply.code(409).send({error:"provider_not_approved"});
     const payload = (req.body ?? {}) as unknown;
-    const eventId = mapSale(conn.provider, payload)?.eventId ?? `raw:${createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 40)}`;
-    const sys = { userId: d.systemUserId, projectId: conn.projectId };
-    const out = await tx(pool, sys, async (c) => {
-      // Organização suspensa não recebe vendas novas (o admin da plataforma ignora o bloqueio de escrita, então checamos aqui).
-      const susp = ((await c.query("select app.org_suspended(organization_id) as s from projects where id = $1", [conn.projectId])).rows[0] as { s: boolean }).s;
-      if (susp) throw new HttpError(423, "organization_suspended");
-      const ing = ((await c.query("select app.ingest_sale_event($1,$2,$3,$4::jsonb,true) as r", [conn.projectId, conn.provider, eventId, JSON.stringify(payload)])).rows[0] as { r: { id: string; duplicate: boolean } }).r;
-      if (ing.duplicate) return { duplicate: true, status: "duplicate" };
-      return { duplicate: false, status: await processSaleEvent(c, d.vault, d.systemUserId!, ing.id) };
-    });
+    const out = await ingestSale(pool, { vault: d.vault, systemUserId: d.systemUserId }, conn.projectId, conn.provider, payload);
     return reply.code(200).send(out);
   });
 

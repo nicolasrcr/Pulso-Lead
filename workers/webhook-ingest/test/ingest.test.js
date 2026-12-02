@@ -46,4 +46,8 @@ describe("ingestão de webhook", () => {
   it("rota desconhecida: 404", async () => {
     expect((await handleWebhook(await req("/outra"), deps())).status).toBe(404);
   });
+  it("API indisponível ao buscar o segredo: 503, para o provedor reenviar", async () => {
+    const r = await handleWebhook(await req("/w/p1/braip", { sig: "x" }), deps({ getSecret: async () => { throw new Error("api 500"); } }));
+    expect(r.status).toBe(503);
+  });
 });
