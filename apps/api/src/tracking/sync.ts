@@ -71,18 +71,39 @@ export async function syncTrackingAll(pool: pg.Pool, d: SyncDeps): Promise<SyncR
     } catch { out.errors++; return []; } // um projeto com falha na consulta não derruba os demais
   });
 
+  // Agrupa por projeto e conta: adaptadores com trackMany fazem uma consulta em lote por grupo.
+  const groups = new Map<string, Due[]>();
+  for (const o of dueLists.flat()) {
+    const k = `${o.projectId}:${o.carrier_account_id ?? ""}`;
+    groups.set(k, [...(groups.get(k) ?? []), o]);
+  }
+  type Events = Awaited<ReturnType<CarrierAdapter["track"]>>;
+  type Task = { o: Due; fetchEvents: () => Promise<Events> };
+  const tasks = await mapLimit([...groups.values()], limit, async (orders): Promise<Task[]> => {
+    const first = orders[0]!;
+    try {
+      // Credenciais e HTTP fora da transação de escrita: a chamada externa não segura lock.
+      const adapter = (await tx(pool, { userId: d.systemUserId, projectId: first.projectId }, (c) => d.carriers(c, first.projectId, first.carrier_account_id)))?.adapter ?? null;
+      if (!adapter) throw new Error("sem conta de transportadora ativa");
+      if (!adapter.trackMany) return orders.map((o) => ({ o, fetchEvents: () => adapter.track(o.tracking_code) }));
+      const batch = await adapter.trackMany(orders.map((o) => o.tracking_code)).catch(() => null);
+      // Lote falhou: refaz pedido a pedido, para um código problemático não marcar o grupo inteiro.
+      if (!batch) return orders.map((o) => ({ o, fetchEvents: () => adapter.track(o.tracking_code) }));
+      return orders.map((o) => ({ o, fetchEvents: async () => batch.get(o.tracking_code) ?? [] }));
+    } catch (e) {
+      return orders.map((o) => ({ o, fetchEvents: () => Promise.reject(e) }));
+    }
+  });
+
   // Falha isolada por pedido: nada escapa de `pollOne`, nem a gravação do próprio erro.
-  const pollOne = async (o: Due): Promise<void> => {
+  const pollOne = async ({ o, fetchEvents }: Task): Promise<void> => {
     const ctx = { userId: d.systemUserId, projectId: o.projectId };
     out.polled++;
     try {
-      // Credenciais e HTTP fora da transação de escrita: a chamada externa não segura lock.
-      const adapter = (await tx(pool, ctx, (c) => d.carriers(c, o.projectId, o.carrier_account_id)))?.adapter ?? null;
-      if (!adapter) throw new Error("sem conta de transportadora ativa");
-      const events = await adapter.track(o.tracking_code);
+      const events = await fetchEvents();
       out.applied += await tx(pool, ctx, async (c) => {
         const r = await applyCarrierEvents(c, o.id, d.systemUserId, events);
-        await c.query("update orders set tracking_polled_at = now() where id = $1", [o.id]);
+        await c.query("update orders set tracking_polled_at = now(), tracking_sync_error = null where id = $1", [o.id]);
         return r.applied;
       });
     } catch (e) {
@@ -92,6 +113,6 @@ export async function syncTrackingAll(pool: pg.Pool, d: SyncDeps): Promise<SyncR
       } catch { /* sem como registrar (ex.: banco fora): o pedido volta na fila no próximo ciclo */ }
     }
   };
-  await mapLimit(dueLists.flat(), limit, pollOne);
+  await mapLimit(tasks.flat(), limit, pollOne);
   return out;
 }

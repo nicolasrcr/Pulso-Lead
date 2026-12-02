@@ -64,3 +64,53 @@ export function buildAddOrder(cred: JtCredentials, s: JtSender, i: ShipmentInput
 export function buildCancel(cred: JtCredentials, txlogisticId: string, reason: string) {
   return { customerCode: cred.customerCode, digest: businessDigest(cred), txlogisticId, reason, orderType: "2" };
 }
+
+/** "18.90" / "18,9" / "0" → centavos inteiros, sem passar por float. Valor inválido lança. */
+export function decimalToCents(v: unknown): number {
+  const m = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(String(v ?? "").trim());
+  if (!m) throw new JtValidationError(`valor monetário inválido: ${String(v)}`);
+  return Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0") || "0");
+}
+/** Centavos → "150.00" (insuredAmount aceita decimais; só itemsValue/itemValue/invoiceMoney são inteiros). */
+export const centsToDecimal = (cents: number) => `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+
+/** checkFreight (`/spmComCost/getComCostAndTime`): CEPs de 8 dígitos, peso em kg (0,01–30) como string. */
+export function buildCheckFreight(cred: JtCredentials, i: { originZip: string; destinationZip: string; weightGrams: number; insuredCents?: number }) {
+  const dest = digits(i.destinationZip), orig = digits(i.originZip);
+  if (dest.length !== 8) throw new JtValidationError(`CEP de destino inválido: precisa de 8 dígitos (${i.destinationZip})`);
+  if (orig && orig.length !== 8) throw new JtValidationError(`CEP de origem inválido: precisa de 8 dígitos (${i.originZip})`);
+  const kg = i.weightGrams / 1000;
+  if (!(kg >= 0.01 && kg <= 30)) throw new JtValidationError("peso fora do intervalo 0,01–30 kg");
+  return {
+    customerCode: cred.customerCode, digest: businessDigest(cred),
+    ...(orig ? { originZipCode: orig } : {}), destinationZipCode: dest,
+    goodsTypeCode: "bm000006", productTypeCode: "EZ", weight: String(kg),
+    ...(i.insuredCents ? { insuredAmount: centsToDecimal(i.insuredCents) } : {}),
+  };
+}
+
+/** trackingQuery (`/logistics/trace`): command 0 = billCodes (string, vírgula, máx. 30). */
+export function buildTrace(cred: JtCredentials, billCodes: string[]) {
+  if (!billCodes.length || billCodes.length > 30) throw new JtValidationError("rastreio aceita de 1 a 30 códigos por consulta");
+  return { customerCode: cred.customerCode, digest: businessDigest(cred), command: "0", billCodes: billCodes.join(",") };
+}
+
+/** waybill (`/order/printOrder`): billCode singular; printSize 0 = etiqueta simples, 1 = duas por folha, 2 = A4. */
+export function buildPrintOrder(cred: JtCredentials, billCode: string, printSize: 0 | 1 | 2 = 0) {
+  if (!billCode.trim()) throw new JtValidationError("billCode obrigatório");
+  return { customerCode: cred.customerCode, digest: businessDigest(cred), billCode, printSize };
+}
+
+/** getOrders (`/order/getOrders`): command 1 = pelo número do pedido do cliente, 2 = pelo billCode. */
+export function buildGetOrders(cred: JtCredentials, by: "txlogisticId" | "billCode", ids: string[]) {
+  if (!ids.length || ids.length > 200) throw new JtValidationError("consulta de pedido aceita de 1 a 200 códigos");
+  return { customerCode: cred.customerCode, digest: businessDigest(cred), command: by === "txlogisticId" ? 1 : 2, serialNumber: ids };
+}
+
+/** Nós de assinatura do push de trajetória, conforme a documentação. */
+export const JT_TRACE_NODES = "1&2&3&4&5&10&11&12&13&16";
+/** trace/subscribe: pede à J&T que empurre a trajetória desses waybills para a URL cadastrada (máx. 1000 por chamada). */
+export function buildSubscribeTrace(apiAccount: string, billCodes: string[]) {
+  if (!billCodes.length || billCodes.length > 1000) throw new JtValidationError("assinatura de rastreio aceita de 1 a 1000 waybills");
+  return { id: apiAccount, list: billCodes.map((waybillCode) => ({ traceNode: JT_TRACE_NODES, waybillCode })) };
+}

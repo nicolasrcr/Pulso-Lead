@@ -1,23 +1,61 @@
-// Tokens provisórios: tema claro, índigo como cor da marca (BLUEPRINT D14).
-// A paleta e as fontes finais saem do Coolors (https://coolors.co/) e substituem estes valores sem mudar a API.
+// Tokens da marca (BLUEPRINT D14): índigo preservado, com par claro/escuro.
+// Paleta final ainda a validar no Coolors (https://coolors.co/); trocar valores aqui não muda a API.
 export const tokens = {
   color: {
-    brand: "#4338CA", onBrand: "#FFFFFF", surface: "#FFFFFF", background: "#F6F7FB",
-    text: "#111827", muted: "#4B5563", border: "#E5E7EB",
-    success: "#047857", warning: "#B45309", danger: "#B91C1C",
+    brand: "#4338CA", onBrand: "#FFFFFF", link: "#4338CA", surface: "#FFFFFF", background: "#F6F7FB",
+    text: "#111827", muted: "#4B5563", border: "#E5E7EB", control: "#7C8494",
+    success: "#047857", warning: "#B45309", danger: "#B91C1C", onDanger: "#FFFFFF",
   },
-  font: { sans: "Inter, system-ui, sans-serif" },
+  font: { sans: "'Inter Variable', Inter, system-ui, sans-serif" },
   radius: { sm: "6px", md: "10px", lg: "16px" },
-  space: { 1: "4px", 2: "8px", 3: "12px", 4: "16px", 6: "24px" },
+  space: { 1: "4px", 2: "8px", 3: "12px", 4: "16px", 5: "20px", 6: "24px" },
 } as const;
+
+export const darkColors: Record<keyof typeof tokens.color, string> = {
+  brand: "#4F46E5", onBrand: "#FFFFFF", link: "#A5B4FC", surface: "#171A23", background: "#0F1117",
+  text: "#F3F4F6", muted: "#A7AFBD", border: "#2A2F3C", control: "#6B7385",
+  success: "#34D399", warning: "#FBBF24", danger: "#F87171", onDanger: "#111827",
+};
 
 export function toCssVariables(t: typeof tokens): string {
   const lines: string[] = [];
   for (const [group, values] of Object.entries(t)) {
     for (const [k, v] of Object.entries(values)) lines.push(`  --${group}-${k}: ${v};`);
   }
-  return `:root {\n${lines.join("\n")}\n}`;
+  const dark = Object.entries(darkColors).map(([k, v]) => `    --color-${k}: ${v};`);
+  return `:root {\n  color-scheme: light dark;\n${lines.join("\n")}\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n${dark.join("\n")}\n  }\n}`;
 }
+
+/** Cor de texto (preto ou branco) com maior contraste sobre um fundo hex de 3 ou 6 dígitos. */
+export function readableOn(bg: string): "#000000" | "#FFFFFF" {
+  const h = bg.length === 4 ? `#${[...bg.slice(1)].map((c) => c + c).join("")}` : bg;
+  return contrastRatio(h, "#000000") >= contrastRatio(h, "#FFFFFF") ? "#000000" : "#FFFFFF";
+}
+
+export const baseCss = `
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--color-background); color: var(--color-text); font-family: var(--font-sans); line-height: 1.5; }
+button, input, select, textarea { font: inherit; }
+button, input, select { min-height: 36px; }
+input, select, textarea { background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-control); border-radius: var(--radius-sm); }
+:focus-visible { outline: 2px solid var(--color-link); outline-offset: 2px; }
+.shell { display: flex; min-height: 100dvh; }
+.side { width: 220px; flex-shrink: 0; padding: var(--space-4); border-right: 1px solid var(--color-border); background: var(--color-surface); }
+.side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.side-head h2 { margin: 0; }
+.menu-toggle { display: none; }
+.content { flex: 1; min-width: 0; padding: var(--space-5); }
+@media (max-width: 767px) {
+  .shell { flex-direction: column; }
+  .side { width: 100%; border-right: 0; border-bottom: 1px solid var(--color-border); }
+  .side-head { margin-bottom: 0; }
+  .menu-toggle { display: inline-block; }
+  .side-body { display: none; padding-top: var(--space-3); }
+  .side-body.open { display: block; }
+  .content { padding: var(--space-3); }
+  button, input, select { min-height: 44px; }
+}
+`;
 
 function lum(hex: string): number {
   const n = parseInt(hex.slice(1), 16);

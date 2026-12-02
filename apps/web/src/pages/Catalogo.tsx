@@ -21,8 +21,8 @@ export function Catalogo({ api, projectId, caps }: PageProps) {
       {cat.error && <Notice kind="error">{cat.error}</Notice>}
       <Card title="Produtos e planos">
         <Table rows={products} rowKey={(x) => x.id} empty="Nenhum produto." cols={[
-          { head: "Produto", cell: (x) => <>{x.name} {x.private && <Badge tone="warn">Privado</Badge>}</> }, { head: "SKU", cell: (x) => x.sku ?? "—" },
-          { head: "Planos", cell: (x) => (cat.data?.plans.filter((y) => y.productId === x.id) ?? []).map((y) => <div key={y.id}>{y.name} — {formatBrl(y.priceCents)} · comissão {describeRule(y.commissionRule as never)}{y.bom.length > 0 && ` · BOM ${y.bom.length} item(ns)`}</div>) },
+          { head: "Produto", cell: (x) => <>{x.name} {x.private && <Badge tone="warn">Privado</Badge>}</> }, { head: "SKU", cell: (x) => x.sku ?? "-" },
+          { head: "Planos", cell: (x) => (cat.data?.plans.filter((y) => y.productId === x.id) ?? []).map((y) => <div key={y.id}>{y.name}: {formatBrl(y.priceCents)} · comissão {describeRule(y.commissionRule as never)}{y.bom.length > 0 && ` · BOM ${y.bom.length} item(ns)`}</div>) },
         ]} />
       </Card>
       {canManage && <>

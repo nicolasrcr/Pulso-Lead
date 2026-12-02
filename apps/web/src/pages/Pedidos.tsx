@@ -29,8 +29,8 @@ export function Pedidos({ api, projectId, caps }: PageProps) {
         <Input aria-label="Buscar" placeholder="Buscar por cliente ou id externo" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: "var(--space-3)" }} />
         {list.error && <Notice kind="error">{list.error}</Notice>}
         <Table rows={rows} rowKey={(o) => o.id} empty="Nenhum pedido." cols={[
-          { head: "Criado", cell: (o) => fmtDate(o.createdAt) }, { head: "Cliente", cell: (o) => <button onClick={() => setSel(o.id)} style={{ all: "unset", cursor: "pointer", color: "var(--color-brand)" }}>{o.customerName ?? "—"}</button> },
-          { head: "Telefone", cell: (o) => o.customerPhone ?? "—" }, { head: "Total", align: "right", cell: (o) => formatBrl(o.totalCents) },
+          { head: "Criado", cell: (o) => fmtDate(o.createdAt) }, { head: "Cliente", cell: (o) => <button onClick={() => setSel(o.id)} style={{ all: "unset", cursor: "pointer", color: "var(--color-link)", minHeight: 36, display: "inline-flex", alignItems: "center" }}>{o.customerName ?? "-"}</button> },
+          { head: "Telefone", cell: (o) => o.customerPhone ?? "-" }, { head: "Total", align: "right", cell: (o) => formatBrl(o.totalCents) },
           { head: "Plataforma", cell: (o) => <Badge>{label("platform", o.platform)}</Badge> }, { head: "Pagamento", cell: (o) => <Badge tone={o.payment === "pago" ? "ok" : "muted"}>{label("payment", o.payment)}</Badge> },
           { head: "Transporte", cell: (o) => <Badge>{label("shipping", o.shipping)}</Badge> },
         ]} />
@@ -57,7 +57,7 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
       onDone();
     }, "Pedido criado."); }} style={{ marginBottom: "var(--space-4)" }}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: "var(--space-3)" }}>
-        <Field label="Plano"><Select required value={f.planId} onChange={set("planId")}><option value="">Selecione…</option>{cat.data?.plans.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name} — {formatBrl(p.priceCents)}</option>)}</Select></Field>
+        <Field label="Plano"><Select required value={f.planId} onChange={set("planId")}><option value="">Selecione…</option>{cat.data?.plans.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}: {formatBrl(p.priceCents)}</option>)}</Select></Field>
         <Field label="Afiliado (opcional)"><Select value={f.affiliateId} onChange={set("affiliateId")}><option value="">Nenhum</option>{aff.data?.affiliates.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
         <Field label="Total (vazio = preço do plano)"><Input value={f.total} onChange={set("total")} inputMode="decimal" placeholder="197,90" aria-invalid={f.total !== "" && total === null} /></Field>
         <Field label="Nome"><Input required value={f.name} onChange={set("name")} /></Field>
@@ -86,7 +86,7 @@ function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api
       {d.error && <Notice kind="error">{d.error}</Notice>}
       <ActionMsg msg={act.msg} />
       {o && <>
-        <p>Total <strong>{formatBrl(o.totalCents)}</strong> · {o.phone ?? "sem telefone"} · {o.email ?? "sem e-mail"} · CPF {cpf ?? o.cpf ?? "—"}{" "}
+        <p>Total <strong>{formatBrl(o.totalCents)}</strong> · {o.phone ?? "sem telefone"} · {o.email ?? "sem e-mail"} · CPF {cpf ?? o.cpf ?? "-"}{" "}
           {can("orders.edit") && o.cpf && !cpf && <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => setCpf((await api.revealCpf(id)).cpf))}>Revelar (auditado)</Button>}</p>
         <p>Plataforma <Badge>{label("platform", o.platform)}</Badge> Pagamento <Badge>{label("payment", o.payment)}</Badge> Transporte <Badge>{label("shipping", o.shipping)}</Badge> {o.releasedAt ? <Badge tone="ok">Estoque liberado</Badge> : <Badge tone="warn">Estoque não liberado</Badge>}</p>
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap", marginBottom: "var(--space-3)" }}>
@@ -100,7 +100,7 @@ function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api
         </div>
         {can("orders.edit") && <Shipment api={api} id={id} onDone={refresh} />}
         <h3>Histórico</h3>
-        <Table rows={o.events} rowKey={(e) => `${e.at}${e.axis}${e.to}`} cols={[{ head: "Quando", cell: (e) => fmtDate(e.at) }, { head: "Eixo", cell: (e) => humanize(e.axis) }, { head: "De", cell: (e) => e.from ? humanize(e.from) : "—" }, { head: "Para", cell: (e) => humanize(e.to) }]} />
+        <Table rows={o.events} rowKey={(e) => `${e.at}${e.axis}${e.to}`} cols={[{ head: "Quando", cell: (e) => fmtDate(e.at) }, { head: "Eixo", cell: (e) => humanize(e.axis) }, { head: "De", cell: (e) => e.from ? humanize(e.from) : "-" }, { head: "Para", cell: (e) => humanize(e.to) }]} />
       </>}
     </Card>
   );

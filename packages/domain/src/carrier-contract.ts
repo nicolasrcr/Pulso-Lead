@@ -25,6 +25,13 @@ export function runCarrierContract(name: string, make: () => CarrierAdapter): vo
       expect((await c.cancel(s.trackingCode)).cancelled).toBe(true);
       expect((await c.cancel(s.trackingCode)).cancelled).toBe(false);
     });
+    it("baixa a etiqueta em PDF de um envio criado", async () => {
+      const c = make();
+      const s = await c.createShipment({ orderId: "o3", destination: addr, parcel, recipientName: "Fulano" });
+      const l = await c.getLabel(s.trackingCode);
+      expect(l.trackingCode).toBe(s.trackingCode);
+      expect(new TextDecoder().decode(l.pdf.slice(0, 4))).toBe("%PDF");
+    });
     it("normaliza eventos para o status canônico, nunca para código nativo", () => {
       const ev = make().normalizeEvent({ code: "QUALQUER_CODIGO_NATIVO", occurredAt: new Date(), trackingCode: "X" });
       expect(SHIPPING_STATUSES).toContain(ev.status);

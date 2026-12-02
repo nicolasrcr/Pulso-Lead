@@ -182,6 +182,9 @@ export function registerConnectorRoutes(app: FastifyInstance, pool: pg.Pool, aut
       await c.query("update orders set carrier_account_id = $2 where id = $1", [o.id, car.accountId]);
       await applyCarrierEvents(c, o.id, ctx.userId, [{ status: "aguardando_coleta", occurredAt: new Date() }]);
     });
+    // Assinatura do push de trajetória (best-effort): se falhar, o job de rastreio continua cobrindo o pedido.
+    const sub = (car.adapter as { subscribeTracking?: (codes: string[]) => Promise<string[]> }).subscribeTracking;
+    if (typeof sub === "function") await sub.call(car.adapter, [ship.trackingCode]).catch(() => undefined);
     return reply.code(201).send({ trackingCode: ship.trackingCode, labelUrl: ship.labelUrl });
   });
 

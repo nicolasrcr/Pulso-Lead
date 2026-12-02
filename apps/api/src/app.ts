@@ -19,6 +19,7 @@ import { registerImportRoutes } from "./routes/imports.ts";
 import { makeSecretBox } from "./webhooks/secret-box.ts";
 import { makeLimiter } from "./rate-limit.ts";
 import { registerConnectorRoutes } from "./routes/connectors.ts";
+import { registerCarrierHookRoutes } from "./routes/carrier-hooks.ts";
 import { registerBackofficeRoutes } from "./routes/backoffice.ts";
 import { registerExportRoutes } from "./routes/export.ts";
 import { consoleReporter, newRequestId, scrub, type ErrorReporter } from "./observability.ts";
@@ -105,6 +106,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     registerBackofficeRoutes(app, pool, authenticate);
     registerExportRoutes(app, pool, authenticate);
     registerConnectorRoutes(app, pool, authenticate, { box: integrationBox, vault, carriers, systemUserId: deps.systemUserId });
+    registerCarrierHookRoutes(app, pool, authenticate, { box: integrationBox, carriers, systemUserId: deps.systemUserId });
     registerOrderRoutes(app, pool, authenticate, makeCpfVault(deps.cpfKey ?? ""));
   }
   return app;

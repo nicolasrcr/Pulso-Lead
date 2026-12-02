@@ -4,7 +4,7 @@ import { errorText } from "./errors";
 export const box: CSSProperties = { background: "var(--color-surface)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", padding: "var(--space-4)" };
 const btn: CSSProperties = { background: "var(--color-brand)", color: "var(--color-onBrand)", border: 0, borderRadius: "var(--radius-md)", padding: "var(--space-2) var(--space-4)", cursor: "pointer" };
 const btn2: CSSProperties = { ...btn, background: "var(--color-surface)", color: "var(--color-text)", border: "1px solid var(--color-border)" };
-const btnDanger: CSSProperties = { ...btn, background: "var(--color-danger)" };
+const btnDanger: CSSProperties = { ...btn, background: "var(--color-danger)", color: "var(--color-onDanger)" };
 
 export function Button({ kind = "primary", ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "danger" }) {
   return <button {...p} style={{ ...(kind === "secondary" ? btn2 : kind === "danger" ? btnDanger : btn), opacity: p.disabled ? 0.6 : 1, ...p.style }} />;
@@ -12,7 +12,7 @@ export function Button({ kind = "primary", ...p }: React.ButtonHTMLAttributes<HT
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label style={{ display: "block", marginBottom: "var(--space-3)" }}><span style={{ display: "block", color: "var(--color-muted)", fontSize: 13 }}>{label}</span>{children}</label>;
 }
-export const inputStyle: CSSProperties = { display: "block", width: "100%", padding: "var(--space-2)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)", font: "inherit", boxSizing: "border-box" };
+export const inputStyle: CSSProperties = { display: "block", width: "100%", padding: "var(--space-2)", border: "1px solid var(--color-control)", borderRadius: "var(--radius-sm)", font: "inherit", boxSizing: "border-box" };
 export const Input = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} style={{ ...inputStyle, ...p.style }} />;
 export const Select = (p: React.SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} style={{ ...inputStyle, ...p.style }} />;
 
@@ -40,7 +40,7 @@ export function Table<T>({ rows, cols, empty = "Nada por aqui ainda.", rowKey }:
     <div style={{ overflowX: "auto" }}>
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead><tr>{cols.map((c) => <th key={c.head} style={{ ...th, textAlign: c.align ?? "left" }}>{c.head}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => <tr key={rowKey(r)}>{cols.map((c) => <td key={c.head} style={{ padding: "var(--space-2)", borderBottom: "1px solid var(--color-border)", textAlign: c.align ?? "left" }}>{c.cell(r)}</td>)}</tr>)}</tbody>
+        <tbody>{rows.map((r) => <tr key={rowKey(r)}>{cols.map((c) => <td key={c.head} style={{ padding: "var(--space-2)", borderBottom: "1px solid var(--color-border)", textAlign: c.align ?? "left", whiteSpace: c.align === "right" ? "nowrap" : undefined }}>{c.cell(r)}</td>)}</tr>)}</tbody>
       </table>
     </div>
   );
@@ -82,7 +82,7 @@ export const ActionMsg = ({ msg }: { msg: { kind: "ok" | "error"; text: string }
 export function SecretOnce({ label, value, onClose }: { label: string; value: string; onClose: () => void }) {
   return (
     <div role="alert" style={{ ...box, borderColor: "var(--color-warning)", marginBottom: "var(--space-3)" }}>
-      <strong>{label}</strong> — copie agora, não será mostrado de novo.
+      <strong>{label}</strong>: copie agora, não será mostrado de novo.
       <pre style={{ userSelect: "all", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{value}</pre>
       <Button kind="secondary" onClick={onClose}>Já copiei</Button>
     </div>
@@ -95,5 +95,5 @@ export function saveTextFile(filename: string, text: string) {
   a.href = url; a.download = filename; a.click();
   URL.revokeObjectURL(url);
 }
-export const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "—");
+export const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "-");
 export const humanize = (s: string) => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());

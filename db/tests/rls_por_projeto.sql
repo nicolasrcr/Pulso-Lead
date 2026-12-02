@@ -1,4 +1,4 @@
--- 0013: app.visible_project_ids() tem de equivaler a app.row_visible(project) para todo usuário/seleção de projeto.
+-- 0014: app.visible_project_ids() tem de equivaler a app.row_visible(project) para todo usuário/seleção de projeto.
 \set ON_ERROR_STOP on
 begin;
 insert into activity_templates (key, version, definition) values ('pos-pago', 1, '{}') on conflict do nothing;

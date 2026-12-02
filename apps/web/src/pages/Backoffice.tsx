@@ -24,11 +24,11 @@ export function Backoffice({ api }: PageProps) {
         <Table rows={ov.data?.organizations ?? []} rowKey={(o) => o.organizationId} empty="Nenhuma organização." cols={[
           { head: "Organização", cell: (o) => <button onClick={() => setOrg(o.organizationId)} style={{ all: "unset", cursor: "pointer", color: "var(--color-brand)" }}>{o.name}</button> },
           { head: "Status", cell: (o) => <Badge tone={o.status === "suspenso" || o.status === "em_atraso" ? "bad" : o.status === "ativo" ? "ok" : "warn"}>{humanize(o.status)}</Badge> },
-          { head: "Plano", cell: (o) => o.plan ?? "—" }, { head: "Mensalidade", align: "right", cell: (o) => (o.monthlyFeeCents === null ? "—" : formatBrl(o.monthlyFeeCents)) },
+          { head: "Plano", cell: (o) => o.plan ?? "-" }, { head: "Mensalidade", align: "right", cell: (o) => (o.monthlyFeeCents === null ? "-" : formatBrl(o.monthlyFeeCents)) },
           { head: "Uso no mês", align: "right", cell: (o) => `${o.usedThisMonth}/${o.orderCap}` }, { head: "Projetos", align: "right", cell: (o) => o.projects }, { head: "Go-live", cell: (o) => fmtDate(o.goLiveAt) },
         ]} />
       </Card>
-      {cur && <Card title={`Gerir — ${cur.name}`} actions={<Button kind="secondary" onClick={() => setOrg(null)}>Fechar</Button>}>
+      {cur && <Card title={`Gerir: ${cur.name}`} actions={<Button kind="secondary" onClick={() => setOrg(null)}>Fechar</Button>}>
         <ActionMsg msg={act.msg} />
         <h3>Assinatura</h3>
         <form onSubmit={(e) => { e.preventDefault(); if (fee === null) return; act.run(async () => { await api.createSubscription(cur.organizationId, { planKey: sub.planKey, monthlyFeeCents: fee, orderCap: cap }); refresh(); }, "Assinatura criada."); }} style={{ display: "flex", gap: "var(--space-3)", alignItems: "end", flexWrap: "wrap" }}>
