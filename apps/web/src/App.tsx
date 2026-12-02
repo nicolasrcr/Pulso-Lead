@@ -24,7 +24,7 @@ export function Login({ api, onDone }: { api: ApiClient; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
-    <main style={{ fontFamily: "var(--font-sans)", maxWidth: 360, margin: "10vh auto", padding: "var(--space-6)" }}>
+    <main style={{ maxWidth: 360, margin: "10vh auto", padding: "var(--space-6)" }}>
       <h1>Pulso-Lead</h1>
       <form onSubmit={async (e) => {
         e.preventDefault(); setError(null); setBusy(true);
@@ -66,6 +66,7 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string>("");
+  const [menu, setMenu] = useState(false);
   const [page, setPage] = useState<PageKey>((location.hash.slice(1) as PageKey) || "painel");
   useEffect(() => {
     api.me().then((m) => { setMe(m); const first = m.projects[0]?.id; if (first) { setProjectId(first); api.selectProject(first); } }).catch((e) => setError(errorText(e)));
@@ -73,14 +74,18 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
   const caps = (projectId && me?.capabilities[projectId]) || [];
   const pages = me ? visiblePages({ capabilities: caps, platformAdmin: me.user.platformAdmin, hasProject: !!projectId }) : [];
   const current = pages.some((p) => p.key === page) ? page : pages[0]?.key;
-  const go = (k: PageKey) => { setPage(k); location.hash = k; };
+  const go = (k: PageKey) => { setPage(k); setMenu(false); location.hash = k; };
   if (error) return <main style={{ padding: "var(--space-6)" }}><Notice kind="error">{error}</Notice><Button onClick={onLogout}>Sair</Button></main>;
   if (!me) return <main style={{ padding: "var(--space-6)" }}>Carregando…</main>;
   const Page = current ? PAGES[current] : null;
   return (
-    <div style={{ display: "flex", minHeight: "100vh", fontFamily: "var(--font-sans)" }}>
-      <nav aria-label="Principal" style={{ width: 220, padding: "var(--space-4)", borderRight: "1px solid var(--color-border)", background: "var(--color-surface)" }}>
-        <h2 style={{ marginTop: 0 }}>Pulso-Lead</h2>
+    <div className="shell">
+      <nav aria-label="Principal" className="side">
+        <div className="side-head">
+          <h2>Pulso-Lead</h2>
+          <Button type="button" kind="secondary" className="menu-toggle" aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>Menu</Button>
+        </div>
+        <div id="menu" className={menu ? "side-body open" : "side-body"}>
         {me.projects.length > 0 && <select aria-label="Projeto" value={projectId} onChange={(e) => { setProjectId(e.target.value); api.selectProject(e.target.value); }} style={{ width: "100%", marginBottom: "var(--space-3)" }}>
           {me.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
         {pages.map((p) => <button key={p.key} onClick={() => go(p.key)} aria-current={p.key === current ? "page" : undefined}
@@ -88,8 +93,9 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
             background: p.key === current ? "var(--color-brand)" : "transparent", color: p.key === current ? "var(--color-onBrand)" : "inherit" }}>{p.label}</button>)}
         <p style={{ fontSize: 13 }}>{me.user.name}</p>
         <Button kind="secondary" onClick={async () => { await api.logout().catch(() => undefined); onLogout(); }}>Sair</Button>
+        </div>
       </nav>
-      <main style={{ flex: 1, padding: "var(--space-5)", minWidth: 0 }}>
+      <main className="content">
         {!projectId && !me.user.platformAdmin && <Notice>Você ainda não tem acesso a nenhum projeto. Aguarde a aprovação do administrador.</Notice>}
         {Page && (projectId || current === "backoffice") ? <Suspense fallback={<p role="status">Carregando…</p>}><Page key={`${current}:${projectId}`} api={api} me={me} projectId={projectId} caps={caps} /></Suspense> : null}
       </main>

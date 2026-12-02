@@ -40,7 +40,7 @@ export function Webhooks({ api, projectId }: PageProps) {
         <Table rows={dl.data?.deliveries ?? []} rowKey={(d) => d.id} empty="Nenhuma entrega." cols={[
           { head: "Quando", cell: (d) => fmtDate(d.createdAt) }, { head: "Evento", cell: (d) => d.event },
           { head: "Status", cell: (d) => <Badge tone={d.status === "delivered" ? "ok" : d.status === "failed" ? "bad" : "warn"}>{humanize(d.status)}</Badge> },
-          { head: "HTTP", align: "right", cell: (d) => d.lastStatusCode ?? "—" }, { head: "Tent.", align: "right", cell: (d) => d.attempts }, { head: "Erro", cell: (d) => d.lastError ?? "" },
+          { head: "HTTP", align: "right", cell: (d) => d.lastStatusCode ?? "-" }, { head: "Tent.", align: "right", cell: (d) => d.attempts }, { head: "Erro", cell: (d) => d.lastError ?? "" },
           { head: "", cell: (d) => (d.status !== "delivered" ? <Button kind="secondary" disabled={row.busy} onClick={() => row.run(async () => { await api.resendDelivery(d.id); dl.reload(); }, "Reenvio agendado.")}>Reenviar</Button> : null) },
         ]} />
       </Card>
