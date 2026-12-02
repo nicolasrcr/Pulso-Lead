@@ -1,3 +1,4 @@
+import "./orders.css";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
 import { baseCss, tokens, toCssVariables } from "@pulso/ui";

@@ -4,6 +4,7 @@ import type { PageProps } from "./types";
 
 export function Estoque({ api, projectId, caps }: PageProps) {
   const list = useLoad(() => api.stockItems(), [api, projectId]);
+  const [search,setSearch]=useState("");
   const [sel, setSel] = useState<string | null>(null);
   const mov = useLoad(() => (sel ? api.stockMovements(sel) : Promise.resolve({ movements: [] })), [api, sel]);
   const cAct = useAction(), aAct = useAction();
@@ -16,7 +17,8 @@ export function Estoque({ api, projectId, caps }: PageProps) {
     <div>
       {list.error && <Notice kind="error">{list.error}</Notice>}
       <Card title="Estoque">
-        <Table rows={items} rowKey={(s) => s.id} empty="Nenhum item." cols={[
+        <Field label="Buscar por código ou nome"><Input value={search} onChange={e=>setSearch(e.target.value)} /></Field>
+        <Table rows={items.filter(i=>(i.sku+" "+i.name).toLowerCase().includes(search.trim().toLowerCase()))} rowKey={(s) => s.id} empty="Nenhum item." cols={[
           { head: "SKU", cell: (s) => s.sku }, { head: "Item", cell: (s) => <button onClick={() => setSel(s.id)} style={{ all: "unset", cursor: "pointer", color: "var(--color-brand)" }}>{s.name}</button> },
           { head: "Saldo", align: "right", cell: (s) => s.quantity }, { head: "Mínimo", align: "right", cell: (s) => s.minQuantity },
           { head: "", cell: (s) => (s.quantity <= s.minQuantity ? <Badge tone="bad">Estoque baixo</Badge> : <Badge tone="ok">OK</Badge>) },
@@ -32,6 +34,7 @@ export function Estoque({ api, projectId, caps }: PageProps) {
         {mov.error && <Notice kind="error">{mov.error}</Notice>}
         <Table rows={mov.data?.movements ?? []} rowKey={(m) => String(m.id)} empty="Sem movimentações." cols={[
           { head: "Quando", cell: (m) => fmtDate(m.createdAt) }, { head: "Motivo", cell: (m) => humanize(m.reason) },
+          {head:"Autor",cell:m=>m.actorName??m.actorId??"Sem registro"},{head:"Produto",cell:m=>m.productName??"-"},
           { head: "Variação", align: "right", cell: (m) => (m.delta > 0 ? `+${m.delta}` : String(m.delta)) }, { head: "Pedido", cell: (m) => m.orderId?.slice(0, 8) ?? "-" },
         ]} />
       </Card>}

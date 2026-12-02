@@ -1,44 +1,353 @@
-import { useState } from "react";
-import { posPagoV1 } from "@pulso/templates";
-import type { OrderDetail, OrderRow as OrderRowT } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { isValidCpf } from "@pulso/domain";
+import { exceptionBuckets,posPagoV1 } from "@pulso/templates";
+import { ApiError, type OrderDetail, OrderRow as OrderRowT } from "../api";
 import { formatBrl } from "../format";
 import { parseBrDateTimeLocal, parseMoneyToCents } from "../rules";
-import { ActionMsg, Badge, Button, Card, Field, fmtDate, humanize, Input, Notice, Select, Table, useAction, useLoad } from "../ui";
+import { ActionMsg, Badge, Button, Card, saveTextFile, Field, fmtDate, humanize, Input, Notice, Select, Table, useAction, useLoad } from "../ui";
 import type { PageProps } from "./types";
 
 const label = (axis: "platform" | "payment" | "shipping", key: string) => posPagoV1.axes[axis].statuses.find((s) => s.key === key)?.label ?? humanize(key);
 const nextOf = (axis: "platform" | "payment", from: string) => posPagoV1.axes[axis].transitions.filter((t) => t.from === from).map((t) => t.to);
 
-export function Pedidos({ api, projectId, caps }: PageProps) {
-  const list = useLoad(() => api.orders(), [api, projectId]);
-  const [sel, setSel] = useState<string | null>(null);
+export function Pedidos({ api, projectId, caps, me, returnsOnly = false, exceptions=false }: PageProps & { returnsOnly?: boolean;exceptions?:boolean }) {
+  const [filters, setFilters] = useState<Record<string, string>>(() => {
+    if (typeof window === "undefined") return {};
+    const params = new URLSearchParams(location.search);
+    const initial: Record<string, string> = {
+      ...Object.fromEntries(
+        [...params].filter(([k]) =>
+          [
+            "from",
+            "to",
+            "productId",
+            "planId",
+            "actorId","tag","operation","paymentType","uf","sync",
+            "carrierId",
+            "payment",
+            "platform",
+            "shipping",
+            "preset",
+            "bucket",
+          ].includes(k),
+        ),
+      ),
+      ...(returnsOnly ? { preset: "returned" } : {}),
+    };
+    return initial;
+  });
+  const [search, setSearch] = useState("");
+  const [tag,setTag]=useState(filters.tag??"");
+  const [term, setTerm] = useState("");
+  const [view, setView] = useState<"board" | "table">(() =>
+    exceptions ? "board" : filters.preset ? "table" : (me?.projects.find((p) => p.id === projectId)?.ordersView ?? "board"),
+  );
   const [creating, setCreating] = useState(false);
-  const [q, setQ] = useState("");
-  const [more, setMore] = useState<{ orders: OrderRowT[]; next: string | null } | null>(null);
-  const more1 = useAction();
-  const loaded = [...(list.data?.orders ?? []), ...(more?.orders ?? [])];
-  const next = more ? more.next : (list.data?.nextCursor ?? null);
-  const reloadAll = () => { setMore(null); list.reload(); };
-  const rows = loaded.filter((o) => !q || `${o.customerName ?? ""} ${o.externalId ?? ""} ${o.id}`.toLowerCase().includes(q.toLowerCase()));
+  const [version, refresh] = useState(0);
+  const options = useLoad(
+    async () => ({
+      catalog: caps.some((c) =>
+        ["products.manage", "orders.create", "orders.edit", "orders.read_all", "dashboard.full"].includes(c),
+      )
+        ? await api.products()
+        : null,
+      team: caps.includes("users.manage") ? await api.members(projectId) : null,
+      carriers: caps.includes("users.manage") ? await api.carriers() : null,
+    }),
+    [api, projectId],
+  );
+  const apply = (key: string, value: string) => {
+    const next = { ...filters };
+    if (value) next[key] = value;
+    else delete next[key];
+    setFilters(next);
+    const url = new URL(location.href);
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+    history.replaceState(null, "", url);
+  };
+  const query = { ...filters,...(exceptions?{board:"exceptions"}:{}), ...(term ? { search: term } : {}) };
+  const counts = useLoad(() => api.kanban(query), [api, JSON.stringify(query), version]);
+  const download = useAction();
   return (
-    <div>
-      <Card title="Pedidos" actions={<>
-        {caps.includes("orders.create") && <Button onClick={() => setCreating((v) => !v)}>{creating ? "Fechar" : "Novo pedido"}</Button>}
-        <Button kind="secondary" onClick={reloadAll}>Atualizar</Button></>}>
-        {creating && <NewOrder api={api} onDone={() => { setCreating(false); reloadAll(); }} />}
-        <Input aria-label="Buscar" placeholder="Buscar por cliente ou id externo" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: "var(--space-3)" }} />
-        {list.error && <Notice kind="error">{list.error}</Notice>}
-        <Table rows={rows} rowKey={(o) => o.id} empty="Nenhum pedido." cols={[
-          { head: "Criado", cell: (o) => fmtDate(o.createdAt) }, { head: "Cliente", cell: (o) => <button onClick={() => setSel(o.id)} style={{ all: "unset", cursor: "pointer", color: "var(--color-link)", minHeight: 36, display: "inline-flex", alignItems: "center" }}>{o.customerName ?? "-"}</button> },
-          { head: "Telefone", cell: (o) => o.customerPhone ?? "-" }, { head: "Total", align: "right", cell: (o) => formatBrl(o.totalCents) },
-          { head: "Plataforma", cell: (o) => <Badge>{label("platform", o.platform)}</Badge> }, { head: "Pagamento", cell: (o) => <Badge tone={o.payment === "pago" ? "ok" : "muted"}>{label("payment", o.payment)}</Badge> },
-          { head: "Transporte", cell: (o) => <Badge>{label("shipping", o.shipping)}</Badge> },
-        ]} />
-        {next && <Button kind="secondary" disabled={more1.busy} onClick={() => more1.run(async () => { const r = await api.orders(next); setMore({ orders: [...(more?.orders ?? []), ...r.orders], next: r.nextCursor }); })}>Carregar mais</Button>}
-        <ActionMsg msg={more1.msg} />
-      </Card>
-      {sel && <OrderPanel key={sel} api={api} id={sel} caps={caps} onClose={() => setSel(null)} onChanged={reloadAll} />}
-    </div>
+    <Card
+      title={exceptions?"Frustrações":returnsOnly ? "Devoluções" : "Pedidos"}
+      actions={
+        <>
+          {!exceptions && !returnsOnly && caps.includes("orders.create") && (
+            <Button onClick={() => setCreating(!creating)}>{creating ? "Fechar" : "Novo pedido"}</Button>
+          )}
+          <Button kind="secondary" onClick={() => refresh((v) => v + 1)}>
+            Atualizar
+          </Button>
+        </>
+      }
+    >
+      {creating && (
+        <NewOrder
+          api={api}
+          onDone={() => {
+            setCreating(false);
+            refresh((v) => v + 1);
+          }}
+        />
+      )}
+      <form
+        className="order-tools"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setTerm(search.trim());
+        }}
+      >
+        <Field label={returnsOnly?"Cliente, pedido, devolução ou rastreio":"Cliente ou referência do pedido"}>
+          <Input maxLength={120} value={search} onChange={(e) => setSearch(e.target.value)} />
+        </Field>
+        <Button disabled={search.trim()===term}>Pesquisar</Button>
+      </form>
+      <details>
+        <summary>Filtros</summary>
+        <div className="order-filters">
+          {(["from", "to"] as const).map((key, i) => (
+            <Field key={key} label={i ? "Até" : "De"}>
+              <Input type="date" value={filters[key] ?? ""} onChange={(e) => apply(key, e.target.value)} />
+            </Field>
+          ))}
+          {(["platform", "shipping", "payment"] as const).map((axis, i) => (
+            <Field key={axis} label={["Plataforma", "Transporte", "Pagamento"][i]!}>
+              <Select value={filters[axis] ?? ""} onChange={(e) => apply(axis, e.target.value)}>
+                <option value="">Todos</option>
+                {posPagoV1.axes[axis].statuses.map((s) => (
+                  <option key={s.key} value={s.key}>
+                    {s.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ))}
+          <form onSubmit={e=>{e.preventDefault();apply("tag",tag.trim());}}><Field label="Tag"><Input maxLength={50} value={tag} onChange={e=>setTag(e.target.value)}/></Field><Button kind="secondary">Filtrar tag</Button></form>
+          <Field label="UF de destino"><Select value={filters.uf??""} onChange={e=>apply("uf",e.target.value)}><option value="">Todas</option>{"AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ").map(uf=><option key={uf}>{uf}</option>)}</Select></Field>
+          {Object.entries({
+            operation:{name:"Operação",items:[{id:"internal",name:"Internos"},{id:"affiliate",name:"Afiliados"}]},
+            paymentType:{name:"Modalidade",items:[{id:"after",name:"Pós-pago"},{id:"pre",name:"Antecipado"}]},
+            sync:{name:"Rastreio",items:[{id:"yes",name:"Sincronizado"},{id:"no",name:"Não sincronizado"}]},
+            productId: { name: "Produto", items: options.data?.catalog?.products },
+            planId: { name: "Plano", items: options.data?.catalog?.plans },
+            actorId: { name: "Criado por", items: options.data?.team?.members.map((m) => ({ id: m.userId, name: m.name })) },
+            carrierId: {
+              name: "Transportadora",
+              items: options.data?.carriers?.carriers.map((c) => ({ id: c.id, name: c.carrierKey })),
+            },
+            bucket: { name: "Coluna", items: (exceptions?exceptionBuckets:posPagoV1.kanban).map((k) => ({ id: k.key, name: k.label })) },
+            preset: {
+              name: "Recorte",
+              items: [
+                { id: "paid", name: "Pagos" },
+                { id: "overdue", name: "Inadimplentes" },
+                { id: "delivered", name: "Entregues" },
+                { id: "returned", name: "Devoluções" },
+              ],
+            },
+          }).map(
+            ([key, opt]) =>
+              opt.items &&
+              !(returnsOnly && key === "preset") && (
+                <Field key={key} label={opt.name}>
+                  <Select value={filters[key] ?? ""} onChange={(e) => apply(key, e.target.value)}>
+                    <option value="">Todos</option>
+                    {opt.items.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              ),
+          )}
+        </div>
+        {options.error && <Notice kind="error">{options.error}</Notice>}
+      </details>
+      <div className="order-tools">
+        <Button kind="secondary" aria-pressed={view === "board"} onClick={() => setView("board")}>
+          Quadro
+        </Button>
+        <Button kind="secondary" aria-pressed={view === "table"} onClick={() => setView("table")}>
+          Tabela
+        </Button>
+        {(caps.includes("orders.read_all") || caps.includes("reports.read")) && (
+          <Button
+            kind="secondary"
+            disabled={download.busy}
+            onClick={() =>
+              download.run(async () => {
+                const file = await api.downloadOrders(query);
+                saveTextFile(file.filename, file.text);
+              })
+            }
+          >
+            Exportar recorte
+          </Button>
+        )}
+        {counts.data && !counts.loading && <span>{counts.data.total} pedidos no recorte</span>}
+      </div>
+      <ActionMsg msg={download.msg} />
+      {counts.error && <Notice kind="error">{counts.error}</Notice>}
+      <OrderResults
+        key={JSON.stringify([query, view])}
+        api={api}
+        caps={caps}
+        query={query}
+        version={version}
+        refresh={() => refresh((v) => v + 1)}
+        view={view}
+
+        counts={counts.loading ? [] : (counts.data?.buckets ?? [])}
+      />
+    </Card>
+  );
+}
+
+export function Frustracoes(props:PageProps){return <Pedidos {...props} exceptions/>;}
+
+export function Devolucoes(props: PageProps) {
+  return <Pedidos {...props} returnsOnly />;
+}
+
+function OrderResults({
+  api,
+  caps,
+  query,
+  version,
+  refresh,
+  view,
+  counts,
+
+}: {
+  api: PageProps["api"];
+  caps: string[];
+  query: Record<string, string>;
+  version: number;
+  refresh: () => void;
+  view: "board" | "table";
+
+  counts: { key: string; label: string; count: number }[];
+}) {
+  const [sel, setSel] = useState<string | null>(null);
+  const [columnPages,setColumnPages]=useState<Record<string,{rows:OrderRowT[];next:string|null}>>({});
+  const [page, setPage] = useState<{ rows: OrderRowT[]; next: string | null } | null>(null);
+  const fetchOrders = view === "table" ? api.reportOrders : api.orders;
+  const list = useLoad(() => fetchOrders(undefined, query), [fetchOrders, version]);
+  const more1 = useAction();
+  useEffect(() => {setPage(null);setColumnPages({});}, [list.data]);
+  const rows = page?.rows ?? list.data?.orders ?? [];
+  const next = page ? page.next : list.data?.nextCursor;
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (sel) dialog.current?.showModal();
+  }, [sel]);
+  return (
+    <>
+      {list.error && <Notice kind="error">{list.error}</Notice>}
+      {list.loading && <Notice>Carregando pedidos…</Notice>}
+      {view === "board" ? (
+        <div className="orders-board">
+          {(query.board==="exceptions"?exceptionBuckets:posPagoV1.kanban)
+            .filter((k) => !query.bucket || k.key === query.bucket)
+            .map((k) => {
+              const part=columnPages[k.key];
+              const cards = part?.rows??rows.filter((o) => o.buckets.includes(k.key));
+              const total = counts.find((c) => c.key === k.key)?.count;
+              return (
+                <section key={k.key}>
+                  <h3>
+                    {k.label} <span>{total ?? "…"}</span>
+                  </h3>
+                  {cards.map((o) => (
+                    <button className="order-card" key={o.id} onClick={() => setSel(o.id)}>
+                      <strong>{o.customerName ?? o.externalId ?? o.id}</strong>
+                      <span>{[o.productName, o.planName].filter(Boolean).join(" · ")}</span>
+                      <span>
+                        {formatBrl(o.totalCents)} · {fmtDate(o.createdAt)}
+                      </span>
+                      <span>
+                        {label("shipping", o.shipping)} · {label("payment", o.payment)}
+                      </span>
+                      <span>{o.customerPhone??"Sem telefone"}</span>
+                      {o.tags?.length>0 && <span>{o.tags.join(" · ")}</span>}
+                      <small>
+                        {o.trackingSynced ? "Rastreio sincronizado" : "Sem sincronização confirmada"}{" "}
+                        {o.trackingSyncedAt && fmtDate(o.trackingSyncedAt)}
+                      </small>
+                    </button>
+                  ))}
+                  {total === 0 && <small>Nenhum pedido</small>}
+                  {(part?part.next:total!==undefined && total>cards.length) && (
+                    <Button kind="secondary" disabled={more1.busy || list.loading} onClick={()=>more1.run(async()=>{
+                      const result=await api.orders(part?.next??undefined,{...query,bucket:k.key,limit:String(part?50:Math.min(200,cards.length+50))});
+                      setColumnPages(p=>({...p,[k.key]:{rows:[...(part?.rows??[]),...result.orders],next:result.nextCursor}}));
+                    })}>Carregar mais em {k.label}</Button>
+                  )}
+                </section>
+              );
+            })}
+        </div>
+      ) : (
+        <Table
+          rows={rows}
+          rowKey={(o) => o.id}
+          empty="Nenhum pedido."
+          cols={[
+            { head: "Criado", cell: (o) => fmtDate(o.createdAt) },
+            {
+              head: "Cliente",
+              cell: (o) => (
+                <button onClick={() => setSel(o.id)} style={{ all: "unset", cursor: "pointer", color: "var(--color-brand)" }}>
+                  {o.customerName ?? "-"}
+                </button>
+              ),
+            },
+            {head:"Pedido",cell:o=>o.externalId??o.id},
+            {head:"Autor",cell:o=>o.authorName??"Sem identificação"},
+            {head:"Produto",cell:o=>o.productName??"-"},
+            {head:"Pago em",cell:o=>fmtDate(o.paidAt)},
+            ...(query.preset==="returned"?[
+              {head:"Devolução",cell:(o:OrderRowT)=>o.returnId??"-"},
+              {head:"Rastreio",cell:(o:OrderRowT)=>o.trackingCode??"-"},
+              {head:"Qtd. devolvida",cell:(o:OrderRowT)=>o.qtyReturned??0},
+              {head:"Qtd. descartada",cell:(o:OrderRowT)=>o.qtyDiscarded??0},
+              {head:"Registrada em",cell:(o:OrderRowT)=>fmtDate(o.returnedAt)}
+            ]:[]),
+            { head: "Telefone", cell: (o) => o.customerPhone ?? "-" },
+            { head: "Total", align: "right", cell: (o) => formatBrl(o.totalCents) },
+            { head: "Plataforma", cell: (o) => <Badge>{label("platform", o.platform)}</Badge> },
+            {
+              head: "Pagamento",
+              cell: (o) => <Badge tone={o.payment === "pago" ? "ok" : "muted"}>{label("payment", o.payment)}</Badge>,
+            },
+            { head: "Transporte", cell: (o) => <Badge>{label("shipping", o.shipping)}</Badge> },
+          ]}
+        />
+      )}
+      {view==="table" && next && (
+        <Button
+          kind="secondary"
+          disabled={more1.busy}
+          onClick={() =>
+            more1.run(async () => {
+              const r = await fetchOrders(next, query);
+              setPage({ rows: [...rows, ...r.orders], next: r.nextCursor });
+            })
+          }
+        >
+          Carregar mais
+        </Button>
+      )}
+      <ActionMsg msg={more1.msg} />
+      {sel && (
+        <dialog className="order-detail" ref={dialog} onClose={() => setSel(null)} aria-label="Detalhe do pedido">
+          <OrderPanel key={sel} api={api} id={sel} caps={caps} onClose={() => dialog.current?.close()} onChanged={refresh} />
+        </dialog>
+      )}
+    </>
   );
 }
 
@@ -46,29 +355,43 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
   const cat = useLoad(() => api.products(), [api]);
   const aff = useLoad(() => api.affiliates().catch(() => ({ affiliates: [] })), [api]);
   const act = useAction();
-  const [f, setF] = useState({ planId: "", affiliateId: "", name: "", cpf: "", phone: "", email: "", total: "", zip: "", uf: "", city: "", street: "", number: "", district: "" });
+  const [f, setF] = useState({ scheduledFor:"", externalId:"", complement:"", planId: "", affiliateId: "", name: "", cpf: "", phone: "", email: "", total: "", zip: "", uf: "", city: "", street: "", number: "", district: "" });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const total = f.total ? parseMoneyToCents(f.total) : undefined;
+  const [cpfChecked,setCpfChecked]=useState("");
+  const [product,setProduct]=useState("");
+  const [afterPay,setAfterPay]=useState(true);
+  const intent=useRef({body:"",key:""});
+  const cents = f.total ? parseMoneyToCents(f.total) : undefined;
+  const total=cents!=null && cents>2147483647?null:cents;
   return (
     <form onSubmit={(e) => { e.preventDefault(); act.run(async () => {
-      await api.createOrder({ planId: f.planId, affiliateId: f.affiliateId || undefined, totalCents: total ?? undefined,
+      const body = {afterPay,scheduledFor:f.scheduledFor || undefined,externalId:f.externalId || undefined, planId: f.planId, affiliateId: f.affiliateId || undefined, totalCents: total ?? undefined,
         customer: { name: f.name, cpf: f.cpf || undefined, phone: f.phone || undefined, email: f.email || undefined,
-          address: { zip: f.zip, uf: f.uf.toUpperCase(), city: f.city, street: f.street, number: f.number, district: f.district } } });
+          address: { zip: f.zip, uf: f.uf.toUpperCase(), city: f.city, street: f.street, number: f.number, district: f.district,complement:f.complement } } };
+      const snapshot=JSON.stringify(body);
+      if (snapshot!==intent.current.body) intent.current={body:snapshot,key:crypto.randomUUID()};
+      await api.createOrder(body,intent.current.key);
       onDone();
     }, "Pedido criado."); }} style={{ marginBottom: "var(--space-4)" }}>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: "var(--space-3)" }}>
-        <Field label="Plano"><Select required value={f.planId} onChange={set("planId")}><option value="">Selecione…</option>{cat.data?.plans.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name}: {formatBrl(p.priceCents)}</option>)}</Select></Field>
+        <h3 className="form-section">Pedido</h3><Field label="Modalidade"><Select value={afterPay?"pos":"pre"} onChange={e=>setAfterPay(e.target.value==="pos")}><option value="pos">Pós-pago</option><option value="pre">Antecipado</option></Select></Field>
+        <Field label="Liberação agendada"><Input type="date" value={f.scheduledFor} onChange={set("scheduledFor")}/></Field>
+        <Field label="Referência externa"><Input maxLength={120} value={f.externalId} onChange={set("externalId")}/></Field>
+        <Field label="Produto"><Select required value={product} onChange={e=>{setProduct(e.target.value);setF({...f,planId:""});}}><option value="">Selecione…</option>{cat.data?.products.filter(p=>p.active).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+        <Field label="Plano"><Select disabled={!product} required value={f.planId} onChange={set("planId")}><option value="">Selecione…</option>{cat.data?.plans.filter((p) => p.active && p.productId===product).map((p) => <option key={p.id} value={p.id}>{p.name}: {formatBrl(p.priceCents)}</option>)}</Select></Field>
         <Field label="Afiliado (opcional)"><Select value={f.affiliateId} onChange={set("affiliateId")}><option value="">Nenhum</option>{aff.data?.affiliates.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
-        <Field label="Total (vazio = preço do plano)"><Input value={f.total} onChange={set("total")} inputMode="decimal" placeholder="197,90" aria-invalid={f.total !== "" && total === null} /></Field>
-        <Field label="Nome"><Input required value={f.name} onChange={set("name")} /></Field>
-        <Field label="CPF"><Input value={f.cpf} onChange={set("cpf")} inputMode="numeric" /></Field>
+        <Field label="Total (vazio = preço do plano)"><Input value={f.total} onChange={set("total")} inputMode="decimal" placeholder="197,90" aria-invalid={f.total !== "" && total === null} />{f.total && total===null && <small>Informe o valor em reais com até duas casas decimais.</small>}</Field>
+        <h3 className="form-section">Cliente</h3><Field label="Nome"><Input required value={f.name} onChange={set("name")} /></Field>
+        <Field label="CPF"><Input value={f.cpf} onChange={set("cpf")} inputMode="numeric" aria-invalid={!!f.cpf && !isValidCpf(f.cpf)} />{f.cpf && !isValidCpf(f.cpf) && <small>CPF inválido</small>}</Field>
+        <div><Button type="button" kind="secondary" disabled={!f.cpf} onClick={()=>setCpfChecked(f.cpf)}>Validar CPF</Button>{cpfChecked===f.cpf && !!cpfChecked && <Notice kind={isValidCpf(f.cpf)?"ok":"error"}>{isValidCpf(f.cpf)?"Dígitos do CPF válidos.":"CPF inválido."}</Notice>}</div>
         <Field label="Telefone"><Input value={f.phone} onChange={set("phone")} inputMode="tel" /></Field>
         <Field label="E-mail"><Input type="email" value={f.email} onChange={set("email")} /></Field>
-        <Field label="CEP"><Input value={f.zip} onChange={set("zip")} /></Field><Field label="UF"><Input maxLength={2} value={f.uf} onChange={set("uf")} /></Field>
+        <h3 className="form-section">Endereço</h3><Field label="CEP"><Input value={f.zip} onChange={set("zip")} /></Field><Field label="UF"><Input maxLength={2} value={f.uf} onChange={set("uf")} /></Field>
         <Field label="Cidade"><Input value={f.city} onChange={set("city")} /></Field><Field label="Rua"><Input value={f.street} onChange={set("street")} /></Field>
-        <Field label="Número"><Input value={f.number} onChange={set("number")} /></Field><Field label="Bairro"><Input value={f.district} onChange={set("district")} /></Field>
+        <Field label="Número"><Input value={f.number} onChange={set("number")} /></Field><Field label="Complemento"><Input value={f.complement} onChange={set("complement")}/></Field><Field label="Bairro"><Input value={f.district} onChange={set("district")} /></Field>
       </div>
-      <Button type="submit" disabled={act.busy || (f.total !== "" && total === null)}>Criar pedido</Button><ActionMsg msg={act.msg} />
+      {cat.error && <Notice kind="error">{cat.error}</Notice>}
+      <Button type="submit" disabled={!f.planId || act.busy || (!!f.cpf && !isValidCpf(f.cpf)) || (f.total !== "" && total === null)}>Criar pedido</Button><ActionMsg msg={act.msg} />
     </form>
   );
 }
@@ -76,29 +399,46 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
 function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api"]; id: string; caps: string[]; onClose: () => void; onChanged: () => void }) {
   const d = useLoad(() => api.order(id), [api, id]);
   const act = useAction();
+  const [contact,setContact]=useState("");
+  const [tagsText,setTagsText]=useState<string|null>(null);
+  const [reason,setReason]=useState("");
   const [cpf, setCpf] = useState<string | null>(null);
   const o = d.data;
   const refresh = () => { d.reload(); onChanged(); };
   const can = (c: string) => caps.includes(c);
-  const doTransition = (axis: "platform" | "payment", from: string, to: string) => act.run(async () => { await api.transition(id, axis, from, to); refresh(); }, `${label(axis, to)}.`);
+  const doTransition = (axis: "platform" | "payment", from: string, to: string) => act.run(async () => { try { await api.transition(id, axis, from, to); } catch(e) { if(e instanceof ApiError && e.status===409) refresh(); throw e; } refresh(); }, `${label(axis, to)}.`);
   return (
     <Card title={o ? `Pedido de ${o.customerName ?? "cliente"}` : "Pedido"} actions={<Button kind="secondary" onClick={onClose}>Fechar</Button>}>
+      {d.loading && <Notice>Carregando pedido…</Notice>}
       {d.error && <Notice kind="error">{d.error}</Notice>}
       <ActionMsg msg={act.msg} />
       {o && <>
-        <p>Total <strong>{formatBrl(o.totalCents)}</strong> · {o.phone ?? "sem telefone"} · {o.email ?? "sem e-mail"} · CPF {cpf ?? o.cpf ?? "-"}{" "}
+        <h3>Cliente</h3><p>{o.customerName} · {o.phone ?? "sem telefone"} · {o.email ?? "sem e-mail"} · CPF {cpf ?? o.cpf ?? "-"}{" "}
           {can("orders.edit") && o.cpf && !cpf && <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => setCpf((await api.revealCpf(id)).cpf))}>Revelar (auditado)</Button>}</p>
+        {o.phone && can("orders.edit") && (contact?<div className="order-tools"><span>{contact}</span>
+          <Button kind="secondary" onClick={()=>act.run(()=>navigator.clipboard.writeText(contact),"Telefone copiado.")}>Copiar telefone</Button>
+          <a href={"https://wa.me/"+contact.replace(/\D/g,"").replace(/^(\d{10,11})$/,"55$1")} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a></div>
+          :<Button kind="secondary" disabled={act.busy} onClick={()=>act.run(async()=>setContact((await api.contactPhone(id)).phone))}>Acessar telefone para contato</Button>)}
+        <h3>Tags</h3><p>{o.tags?.join(" · ")||"Sem tags"}</p>
+        {can("orders.edit") && (tagsText===null?<Button kind="secondary" onClick={()=>setTagsText(o.tags.join(", "))}>Gerenciar tags</Button>:
+          <form onSubmit={e=>{e.preventDefault();act.run(async()=>{try{await api.updateTags(id,tagsText.split(",").map(t=>t.trim()).filter(Boolean),o.tags);}finally{refresh();}setTagsText(null);},"Tags salvas.");}}>
+          <Field label="Tags separadas por vírgula"><Input value={tagsText} onChange={e=>setTagsText(e.target.value)}/></Field><Button disabled={act.busy}>Salvar tags</Button></form>)}
+        <h3>Pedido</h3><p>{o.externalId??o.id} · {formatBrl(o.totalCents)} · {o.afterPay?"Pós-pago":"Antecipado"} {o.scheduledFor && "· Liberação em "+o.scheduledFor.split("-").reverse().join("/")}</p>
         <p>Plataforma <Badge>{label("platform", o.platform)}</Badge> Pagamento <Badge>{label("payment", o.payment)}</Badge> Transporte <Badge>{label("shipping", o.shipping)}</Badge> {o.releasedAt ? <Badge tone="ok">Estoque liberado</Badge> : <Badge tone="warn">Estoque não liberado</Badge>}</p>
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap", marginBottom: "var(--space-3)" }}>
           {can("orders.edit") && !o.releasedAt && <Button disabled={act.busy} onClick={() => act.run(async () => { await api.releaseOrder(id); refresh(); }, "Estoque liberado.")}>Liberar estoque</Button>}
-          {(can("orders.status.all") || can("billing.status") || can("orders.status.own_after_delivery")) && nextOf("payment", o.payment).map((to) => <Button key={`p${to}`} kind="secondary" disabled={act.busy} onClick={() => doTransition("payment", o.payment, to)}>Pagamento → {label("payment", to)}</Button>)}
-          {(can("orders.status.all") || can("orders.status.own_after_delivery")) && nextOf("platform", o.platform).map((to) => <Button key={`s${to}`} kind="secondary" disabled={act.busy} onClick={() => doTransition("platform", o.platform, to)}>Plataforma → {label("platform", to)}</Button>)}
+          {(can("orders.status.all") || can("billing.status") || (o.ownAfterDelivery && can("orders.status.own_after_delivery"))) && nextOf("payment", o.payment).map((to) => <Button key={`p${to}`} kind="secondary" disabled={act.busy} onClick={() => doTransition("payment", o.payment, to)}>Pagamento → {label("payment", to)}</Button>)}
+          {(can("orders.status.all") || (o.ownAfterDelivery && can("orders.status.own_after_delivery"))) && nextOf("platform", o.platform).map((to) => <Button key={`s${to}`} kind="secondary" disabled={act.busy} onClick={() => doTransition("platform", o.platform, to)}>Plataforma → {label("platform", to)}</Button>)}
           {can("orders.edit") && <>
-            <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => { await api.returnOrder(id, "returned"); refresh(); }, "Devolução registrada (estoque reposto).")}>Devolvido (repõe estoque)</Button>
-            <Button kind="danger" disabled={act.busy} onClick={() => { if (confirm("Registrar como descartado? O estoque não será reposto.")) act.run(async () => { await api.returnOrder(id, "discarded"); refresh(); }, "Devolução registrada (descartado)."); }}>Descartado</Button>
+            {["cobrado","inadimplente"].includes(o.platform) && <><Field label="Motivo da devolução"><Input maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></Field>
+            <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => { await api.returnOrder(id, "returned",reason||undefined); refresh(); }, "Devolução registrada (estoque reposto).")}>Devolvido (repõe estoque)</Button>
+            <Button kind="danger" disabled={act.busy} onClick={() => { if (confirm("Registrar como descartado? O estoque não será reposto.")) act.run(async () => { await api.returnOrder(id, "discarded",reason||undefined); refresh(); }, "Devolução registrada (descartado)."); }}>Descartado</Button></>}
             <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => { await api.resendTracking(id); refresh(); }, "Rastreio reenviado.")}>Reenviar rastreio</Button></>}
         </div>
+        <h3>Pagamento</h3><p>{label("payment",o.payment)} {o.paidAt && fmtDate(o.paidAt)}</p>
+        <h3>Transporte</h3><p>{label("shipping",o.shipping)} {o.deliveredAt && fmtDate(o.deliveredAt)}</p>
         {can("orders.edit") && <Shipment api={api} id={id} onDone={refresh} />}
+        {o.returnInfo && <section><h3>Devolução</h3><p>{o.returnInfo.restored?"Devolvido":"Descartado"} · {fmtDate(o.returnInfo.createdAt)} · {o.returnInfo.actorName??o.returnInfo.actorId??"Sem autor registrado"}</p><p>{o.returnInfo.reason??"Sem motivo registrado"}</p></section>}
         <h3>Histórico</h3>
         <Table rows={o.events} rowKey={(e) => `${e.at}${e.axis}${e.to}`} cols={[{ head: "Quando", cell: (e) => fmtDate(e.at) }, { head: "Eixo", cell: (e) => humanize(e.axis) }, { head: "De", cell: (e) => e.from ? humanize(e.from) : "-" }, { head: "Para", cell: (e) => humanize(e.to) }]} />
       </>}

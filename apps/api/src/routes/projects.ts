@@ -23,6 +23,20 @@ export function registerProjectRoutes(app: FastifyInstance, pool: pg.Pool, authe
     },
   );
 
+  app.put<{Params:{id:string};Body:{name:string;color:string}}>("/v1/projects/:id/identity",{preHandler:authenticate},async(req,reply)=>{
+    const {id}=req.params,b=req.body;
+    if(!req.projectId || id!==req.projectId || !b || typeof b.name!=="string" || typeof b.color!=="string") return reply.code(400).send({error:"invalid_identity"});
+    await tx(pool,{userId:req.userId!,projectId:id},async c=>{await c.query("select app.set_project_identity($1,$2,$3)",[id,b.name,b.color]);});
+    return reply.code(204).send();
+  });
+  app.put<{Params:{id:string};Body:{view:string}}>("/v1/projects/:id/orders-view",{preHandler:authenticate},async(req,reply)=>{
+    const {id}=req.params;
+    if(!req.projectId || req.projectId!==id) return reply.code(400).send({error:"invalid_project_id"});
+    if(!["board","table"].includes(req.body?.view)) return reply.code(400).send({error:"invalid_view"});
+    await tx(pool,{userId:req.userId!,projectId:id},async c=>{await c.query("select app.set_orders_view($1,$2)",[id,req.body.view]);});
+    return reply.code(204).send();
+  });
+
   // Equipe do projeto: exige users.manage NO PROJETO (checado no servidor) e o RLS filtra as linhas.
   app.get<{ Params: { id: string } }>("/v1/projects/:id/members", { preHandler: authenticate }, async (req, reply) => {
     const { id } = req.params;

@@ -8,7 +8,7 @@ export interface ApiOptions { baseUrl: string; fetch?: typeof fetch; store: Toke
 export interface Me {
   user: { id: string; email: string; name: string; platformAdmin: boolean };
   memberships: { id: string; organizationId: string; projectId: string | null; role: string; status: "pending" | "approved"; capabilities: string[] }[];
-  projects: { id: string; organizationId: string; name: string }[];
+  projects: { id: string; organizationId: string; name: string;identity?:{name:string;color:string}|null;ordersView?:"board"|"table" }[];
   capabilities: Record<string, string[]>;
 }
 
@@ -25,8 +25,9 @@ export function createApiClient(o: ApiOptions) {
   const doFetch = o.fetch ?? fetch;
   let projectId: string | null = null;
 
-  async function raw(method: string, path: string, body?: unknown): Promise<Response> {
-    const headers: Record<string, string> = { "content-type": "application/json" };
+  async function raw(method: string, path: string, body?: unknown, key?:string): Promise<Response> {
+    const headers: Record<string, string> = body === undefined ? {} : { "content-type": "application/json" };
+    if (key) headers["idempotency-key"] = key;
     const token = o.store.get();
     if (token) headers.authorization = `Bearer ${token}`;
     if (projectId) headers["x-project-id"] = projectId;
@@ -38,8 +39,8 @@ export function createApiClient(o: ApiOptions) {
     }
     return res;
   }
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await raw(method, path, body);
+  async function call<T>(method: string, path: string, body?: unknown,key?:string): Promise<T> {
+    const res = await raw(method, path, body,key);
     return (res.status === 204 ? undefined : await res.json()) as T;
   }
 
@@ -61,11 +62,15 @@ export function createApiClient(o: ApiOptions) {
     projects: () => call<{ projects: { id: string; name: string }[] }>("GET", "/v1/projects"),
     dashboard: () => call<Dashboard>("GET", "/v1/dashboard"),
     refreshDashboard: () => call<{ rows: number }>("POST", "/v1/dashboard/refresh"),
-    kanban: () => call<{ buckets: { key: string; label: string; count: number }[] }>("GET", "/v1/kanban"),
+    kanban: (filters:Record<string,string>={}) => call<{ total:number; buckets: { key: string; label: string; count: number }[] }>(filters.search?"POST":"GET",filters.search?"/v1/kanban/search":"/v1/kanban"+q(filters),filters.search?filters:undefined),
     volume: () => call<VolumeStatus>("GET", "/v1/volume"),
     createProject: (organizationId: string, name: string) => call<{ id: string }>("POST", "/v1/projects", { organizationId, name }),
 
     // Download autenticado (CSV): o navegador não envia o Bearer em <a href>, então buscamos o texto e geramos o arquivo no cliente.
+    async downloadOrders(filters:Record<string,string>){
+      const res=await raw("POST","/v1/export/orders.csv",filters);
+      return {filename:"pedidos.csv",text:await res.text()};
+    },
     async download(path: string): Promise<{ filename: string; text: string }> {
       const res = await raw("GET", path);
       const m = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "");
@@ -73,10 +78,15 @@ export function createApiClient(o: ApiOptions) {
     },
 
     // Pedidos
-    orders: (cursor?: string) => call<{ orders: OrderRow[]; nextCursor: string | null }>("GET", `/v1/orders${q({ cursor })}`),
+    orders: (cursor?: string, filters:Record<string,string>={}) => call<{ orders: OrderRow[]; nextCursor: string | null }>(filters.search?"POST":"GET",filters.search?"/v1/orders/search":`/v1/orders${q({ ...filters,cursor })}`,filters.search?{...filters,cursor}:undefined),
+    contactPhone:(id:string)=>call<{phone:string}>("POST","/v1/orders/"+id+"/contact-phone"),
+    updateTags:(id:string,tags:string[],previous:string[])=>call("PATCH","/v1/orders/"+id+"/tags",{tags,previous}),
+    reportOrders:(cursor?:string,filters:Record<string,string>={})=>call<{orders:OrderRow[];nextCursor:string|null}>(filters.search?"POST":"GET",filters.search?"/v1/reports/orders/search":"/v1/reports/orders"+q({...filters,cursor}),filters.search?{...filters,cursor}:undefined),
+    reportSummary: (filters:Record<string,string>) => call<{sent:number;pending:number;failed_delivery:number;frustrated:number;out_for_delivery:number;orders:number;paid:number;delivered:number;overdue:number;returned:number;sample:number;days:number|null;byUf:{uf:string|null;sample:number;days:number}[];byDay:{day:string;orders:number;gross:string;paid:string}[];updatedAt:string}>("GET","/v1/reports/summary"+q(filters)),
+    rankings: (filters:Record<string,string>) => call<{more:boolean;rows:{id:string|null;name:string|null;orders:number;gross:string;afterPay:number;prepaid:number;paid:number;frustrated:number;ticketCents:number}[]}>("GET","/v1/rankings"+q(filters)),
     order: (id: string) => call<OrderDetail>("GET", `/v1/orders/${id}`),
-    createOrder: (b: { planId: string; affiliateId?: string; totalCents?: number; afterPay?: boolean; customer: { name: string; cpf?: string; phone?: string; email?: string; address?: Record<string, string> } }) =>
-      call<{ id: string; created: boolean }>("POST", "/v1/orders", b),
+    createOrder: (b: { planId: string; affiliateId?: string; totalCents?: number; afterPay?: boolean; scheduledFor?:string; externalId?:string; customer: { name: string; cpf?: string; phone?: string; email?: string; address?: Record<string, string> } }, key?:string) =>
+      call<{ id: string; created: boolean }>("POST", "/v1/orders", b,key),
     releaseOrder: (id: string) => call<unknown>("POST", `/v1/orders/${id}/release`),
     transition: (id: string, axis: "platform" | "payment", from: string, to: string) => call<{ ok: boolean }>("POST", `/v1/orders/${id}/transition`, { axis, from, to }),
     returnOrder: (id: string, disposition: "returned" | "discarded", reason?: string) => call<unknown>("POST", `/v1/orders/${id}/return`, { disposition, reason }),
@@ -88,7 +98,8 @@ export function createApiClient(o: ApiOptions) {
 
     // Catálogo e estoque
     products: () => call<{ products: Product[]; plans: Plan[] }>("GET", "/v1/products"),
-    createProduct: (name: string, sku?: string) => call<{ id: string }>("POST", "/v1/products", { name, sku }),
+    editProduct:(id:string,input:{name:string;description:string;private:boolean},previous:Product)=>call<void>("PATCH","/v1/products/"+id,{...input,previous:{name:previous.name,description:previous.description??"",private:previous.private}}),
+    createProduct: (name: string, sku?: string,description?:string,privateProduct?:boolean) => call<{ id: string }>("POST", "/v1/products", { name, sku,description,private:privateProduct }),
     createPlan: (productId: string, b: { name: string; priceCents: number; commissionRule: unknown; bom: { stockItemId: string; qty: number }[] }) => call<{ id: string }>("POST", `/v1/products/${productId}/plans`, b),
     stockItems: () => call<{ items: StockItem[] }>("GET", "/v1/stock-items"),
     createStockItem: (b: { sku: string; name: string; quantity: number; minQuantity: number }) => call<{ id: string }>("POST", "/v1/stock-items", b),
@@ -102,7 +113,7 @@ export function createApiClient(o: ApiOptions) {
     commissions: () => call<{ affiliates: { affiliateId: string; name: string; accruedCents: number; reversedCents: number; balanceCents: number }[] }>("GET", "/v1/commissions"),
 
     // Vendas externas
-    connectors: () => call<{ connectors: { id: string; provider: string; active: boolean; createdAt: string }[] }>("GET", "/v1/connectors"),
+    connectors: () => call<{ approvedProviders?:string[]; connectors: { id: string; provider: string; active: boolean; createdAt: string }[] }>("GET", "/v1/connectors"),
     createConnector: (provider: string) => call<{ id: string; provider: string; path: string; secret: string }>("POST", "/v1/connectors", { provider }),
     createProductLink: (provider: string, externalProductId: string, planId: string) => call<{ id: string }>("POST", "/v1/product-links", { provider, externalProductId, planId }),
     createAffiliateEmailLink: (provider: string, email: string, affiliateId: string) => call<{ id: string }>("POST", "/v1/affiliate-email-links", { provider, email, affiliateId }),
@@ -124,6 +135,15 @@ export function createApiClient(o: ApiOptions) {
     // Equipe
     members: (projectId2: string) => call<{ members: Member[] }>("GET", `/v1/projects/${projectId2}/members`),
     requestMembership: (organizationId: string, projectId2: string, role: "operator" | "affiliate") => call<{ id: string }>("POST", "/v1/memberships", { organizationId, projectId: projectId2, role }),
+    setIdentity:(id:string,name:string,color:string)=>call<void>("PUT","/v1/projects/"+id+"/identity",{name,color}),
+    setOrdersView:(id:string,view:"board"|"table")=>call<void>("PUT","/v1/projects/"+id+"/orders-view",{view}),
+    notices:(term:string,before?:string)=>call<{notices:ProjectNotice[];next:string|null}>("GET","/v1/notices"+q({q:term,before})),
+    urgentNotices:()=>call<{count:number}>("GET","/v1/notices/urgent"),
+    publishNotice:(input:{title:string;category:string;body:string;urgent:boolean})=>call("POST","/v1/notices",input),
+    acknowledgeNotice:(id:string)=>call("POST","/v1/notices/"+id+"/acknowledge"),
+    profiles:()=>call<{profiles:PermissionProfile[]}>("GET","/v1/permission-profiles"),
+    saveProfile:(name:string,capabilities:string[],profile?:PermissionProfile)=>call<{id:string;version:number}>(profile?"PATCH":"POST","/v1/permission-profiles"+(profile?"/"+profile.id:""),{name,capabilities,expectedVersion:profile?.version}),
+    applyProfile:(id:string,p:PermissionProfile)=>call("POST","/v1/memberships/"+id+"/profile",{profileId:p.id,version:p.version}),
     approveMembership: (id: string, preset: string) => call<void>("POST", `/v1/memberships/${id}/approve`, { preset }),
     rejectMembership: (id: string) => call<void>("POST", `/v1/memberships/${id}/reject`, {}),
 
@@ -140,14 +160,18 @@ export function createApiClient(o: ApiOptions) {
 }
 export type ApiClient = ReturnType<typeof createApiClient>;
 
-export interface OrderRow { id: string; externalId: string | null; totalCents: number; customerName: string | null; customerPhone: string | null; createdAt: string; platform: string; shipping: string; payment: string; releasedAt: string | null; buckets: string[] }
-export interface OrderDetail { id: string; externalId: string | null; totalCents: number; afterPay: boolean; releasedAt: string | null; customerName: string | null; phone: string | null; email: string | null; cpf: string | null; platform: string; shipping: string; payment: string; paidAt: string | null; deliveredAt: string | null; events: { axis: string; from: string | null; to: string; at: string }[] }
-export interface Product { id: string; name: string; sku: string | null; private: boolean; active: boolean }
+export interface OrderRow {tags:string[];authorName?:string;paidAt?:string;trackingCode?:string;qtyReturned?:number;qtyDiscarded?:number;returnedAt?:string;returnId?:string; productName?:string; planName?:string; trackingSynced?:boolean; trackingSyncedAt?:string; id: string; externalId: string | null; totalCents: number; customerName: string | null; customerPhone: string | null; createdAt: string; platform: string; shipping: string; payment: string; releasedAt: string | null; buckets: string[] }
+export interface OrderDetail {tags:string[]; ownAfterDelivery?:boolean;scheduledFor?:string;returnInfo?:{createdAt:string;restored:number;discarded:number;reason:string|null;actorId:string|null;actorName:string|null}; id: string; externalId: string | null; totalCents: number; afterPay: boolean; releasedAt: string | null; customerName: string | null; phone: string | null; email: string | null; cpf: string | null; platform: string; shipping: string; payment: string; paidAt: string | null; deliveredAt: string | null; events: { axis: string; from: string | null; to: string; at: string }[] }
+export interface Product {description?:string; id: string; name: string; sku: string | null; private: boolean; active: boolean }
 export interface Plan { id: string; productId: string; name: string; priceCents: number; commissionRule: { type?: string; bps?: number; cents?: number }; bom: { stockItemId: string; qty: number }[]; active: boolean }
 export interface StockItem { id: string; sku: string; name: string; quantity: number; minQuantity: number }
-export interface StockMovement { id: number; delta: number; reason: string; orderId: string | null; createdAt: string }
+export interface StockMovement {actorName?:string;actorId?:string;productName?:string; id: number; delta: number; reason: string; orderId: string | null; createdAt: string }
 export interface SalesEvent { id: string; provider: string; eventId: string; status: string; attempts: number; receivedAt: string }
 export interface Delivery { id: string; webhookId: string; event: string; status: string; attempts: number; lastStatusCode: number | null; lastError: string | null; nextAttemptAt: string | null; createdAt: string }
 export interface Member { id: string; userId: string; email: string; name: string; role: string; capabilities: string[]; projectId: string | null; approved: boolean }
 export interface ImportStats { total: number; created: number; duplicates: number; failed: number; errors: { row: number; error: string }[] }
 export interface BackofficeOrg { organizationId: string; name: string; status: string; plan: string | null; monthlyFeeCents: number | null; orderCap: number; usedThisMonth: number; projects: number; goLiveAt: string | null; suspendedAt: string | null }
+
+export interface PermissionProfile {id:string;name:string;version:number;capabilities:string[]}
+
+export interface ProjectNotice {id:string;title:string;body:string;category:string;author:string;urgent:boolean;acknowledged:boolean;publishedAt:string}

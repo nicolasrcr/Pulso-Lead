@@ -1,7 +1,11 @@
+type FilterRoute = {Querystring:Record<string,string>;Body:Record<string,string>};
+import { audit } from "../audit.ts";
+import { createHash } from "node:crypto";
+import { civilDate, orderJoins, orderQuery, presets } from "../order-query.ts";
 import type { FastifyInstance, preHandlerAsyncHookHandler } from "fastify";
 import type pg from "pg";
-import { can, isValidCpf, maskCpf, maskPhone, normalizePhone } from "@pulso/domain";
-import { canTransitionAxis, deriveBuckets, posPagoV1 } from "@pulso/templates";
+import { toCsv, can, isValidCpf, maskCpf, maskPhone, normalizePhone } from "@pulso/domain";
+import { exceptionBuckets, canTransitionAxis, deriveBuckets, posPagoV1 } from "@pulso/templates";
 import { tx, UUID_RE } from "../db.ts";
 import { granteeIn, need, HttpError } from "../authz.ts";
 import type { CpfVault } from "../auth/cpf-vault.ts";
@@ -21,9 +25,9 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
     return req.projectId;
   };
   const templateOf = async (c: { query: (s: string, p?: unknown[]) => Promise<{ rows: unknown[] }> }, pid: string) => {
-    const key = ((await c.query("select template_key from projects where id = $1", [pid])).rows[0] as { template_key: string }).template_key;
+    const {template_key:key,template_version:version} = (await c.query("select template_key,template_version from projects where id = $1",[pid])).rows[0] as {template_key:string;template_version:number};
     const t = (TEMPLATES as Record<string, typeof posPagoV1>)[key];
-    if (!t) throw new HttpError(500, "template_unavailable");
+    if (!t || t.version!==version) throw new HttpError(500, "template_unavailable");
     return t;
   };
 
@@ -36,18 +40,33 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
     if (cu.cpf !== undefined && !isValidCpf(cu.cpf)) return reply.code(400).send({ error: "invalid_cpf" });
     if (b.affiliateId !== undefined && !UUID_RE.test(b.affiliateId)) return reply.code(400).send({ error: "invalid_affiliate" });
     if (b.externalId !== undefined && !str(b.externalId, 120)) return reply.code(400).send({ error: "invalid_external_id" });
-    if (b.scheduledFor !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(b.scheduledFor)) return reply.code(400).send({ error: "invalid_date" });
-    if (b.totalCents !== undefined && !(Number.isInteger(b.totalCents) && b.totalCents >= 0)) return reply.code(400).send({ error: "invalid_total" });
+    if (b.scheduledFor !== undefined && !civilDate(b.scheduledFor)) return reply.code(400).send({ error: "invalid_date" });
+    if (b.totalCents !== undefined && !(Number.isInteger(b.totalCents) && b.totalCents >= 0 && b.totalCents <= 2147483647)) return reply.code(400).send({ error: "invalid_total" });
 
+    const key = req.headers["idempotency-key"];
+    if (key !== undefined && (typeof key !== "string" || !UUID_RE.test(key))) return reply.code(400).send({ error: "invalid_key" });
+    if (b.afterPay !== undefined && typeof b.afterPay !== "boolean") return reply.code(400).send({error:"invalid_after_pay"});
     const out = await tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
-      need(await granteeIn(c, req.userId!, pid), "orders.create");
-      const plan = (await c.query("select price_cents from product_plans where id = $1 and active", [b.planId])).rows[0] as { price_cents: number } | undefined;
+      const g = await granteeIn(c, req.userId!, pid);
+      need(g, "orders.create");
+      if (key) {
+        const canonical = (await c.query("select $1::jsonb::text as value",[JSON.stringify(b)])).rows[0] as {value:string};
+        const fingerprint = createHash("sha256").update(canonical.value).digest("hex");
+        const args = [pid,req.userId,key];
+        await c.query("insert into order_requests(project_id,user_id,request_key,fingerprint) values($1,$2,$3,$4) on conflict do nothing",[...args,fingerprint]);
+        const prior = (await c.query("select fingerprint,result from order_requests where project_id=$1 and user_id=$2 and request_key=$3 for update",args)).rows[0] as {fingerprint:string;result:{id:string;created:boolean;volume:unknown}|null};
+        if (prior.fingerprint !== fingerprint) throw new HttpError(409,"idempotency_conflict");
+        if (prior.result) return prior.result;
+      }
+      const plan = (await c.query("select price_cents from product_plans pl join products pr on pr.id=pl.product_id where pl.id=$1 and pl.project_id=$2 and pl.active and pr.active and (not pr.private or $3)", [b.planId,pid,can(g,"products.private.read") || can(g,"products.manage")])).rows[0] as { price_cents: number } | undefined;
       if (!plan) throw new HttpError(400, "invalid_plan");
+      if(b.affiliateId && !(await c.query("select 1 from affiliates where id=$1 and project_id=$2 and active",[b.affiliateId,pid])).rows.length) throw new HttpError(400,"invalid_affiliate");
       const customer = { name: cu.name, phone: cu.phone ? normalizePhone(cu.phone) : null, email: cu.email ?? null,
                          address: cu.address ?? {}, cpf_hash: cu.cpf ? vault.hash(cu.cpf) : null };
       const r = (await c.query("select app.create_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,'created',null) as r", [
         pid, b.planId, b.affiliateId ?? null, JSON.stringify(customer), cu.cpf ? vault.encrypt(cu.cpf) : null,
         b.totalCents ?? plan.price_cents, b.afterPay ?? true, b.scheduledFor ?? null, b.externalId ?? null])).rows[0] as { r: { id: string; created: boolean; volume: unknown } };
+      if (key) await c.query("update order_requests set result=$4 where project_id=$1 and user_id=$2 and request_key=$3",[pid,req.userId,key,r.r]);
       return r.r;
     });
     return reply.code(out.created ? 201 : 200).send(out);
@@ -56,61 +75,86 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
   // Visibilidade: orders.read_all vê o projeto inteiro; senão, só os pedidos que o próprio usuário criou.
   // Paginação por cursor (created_at, id): estável com inserções concorrentes e sem OFFSET. O cursor carrega o
   // created_at em texto com a precisão total do Postgres (microssegundos), que o Date do JS perderia.
-  const encodeCursor = (createdAt: string, id: string) => Buffer.from(`${createdAt}|${id}`).toString("base64url");
-  const decodeCursor = (raw: string): { at: string; id: string } | null => {
-    const m = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d{1,6})?[+-]\d\d(?::?\d\d)?)\|([0-9a-f-]{36})$/i.exec(Buffer.from(raw, "base64url").toString("utf8"));
-    return m && UUID_RE.test(m[2]!) ? { at: m[1]!, id: m[2]! } : null;
-  };
-  const listSql = (all: boolean, keyset: boolean) => {
-    const where = [all ? "" : "o.created_by = $1", keyset ? `(o.created_at, o.id) < ($${all ? 1 : 2}::timestamptz, $${all ? 2 : 3}::uuid)` : ""].filter(Boolean).join(" and ");
-    return `
-    select o.id, o.external_id as "externalId", o.total_cents as "totalCents", o.after_pay as "afterPay", o.released_at as "releasedAt",
-           o.created_at as "createdAt", o.created_at::text as "_cursorAt", c.name as "customerName", c.phone as "customerPhone",
-           s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment
-      from orders o join order_status s on s.order_id = o.id left join customers c on c.id = o.customer_id
-     ${where ? `where ${where}` : ""} order by o.created_at desc, o.id desc limit __LIMIT__`;
-  };
-
-  app.get<{ Querystring: { limit?: string; cursor?: string } }>("/v1/orders", { preHandler: authenticate }, async (req, reply) => {
+  const listOrders = async (req: import("fastify").FastifyRequest<FilterRoute>) => {
     const pid = project(req);
-    const rawLimit = req.query.limit;
-    const limit = rawLimit === undefined ? 200 : /^\d{1,3}$/.test(rawLimit) ? Number(rawLimit) : NaN;
-    if (!(limit >= 1 && limit <= 200)) return reply.code(400).send({ error: "invalid_limit" });
-    const cur = req.query.cursor === undefined ? null : decodeCursor(req.query.cursor);
-    if (req.query.cursor !== undefined && !cur) return reply.code(400).send({ error: "invalid_cursor" });
+    const q = req.method === "POST" ? (req.body ?? {}) : req.query;
+    if (q.cursor !== undefined && (typeof q.cursor !== "string" || q.cursor.length > 1024))
+      throw new HttpError(400, "invalid_cursor");
+    const limit = q.limit === undefined ? 200 : Number(q.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new HttpError(400, "invalid_limit");
     return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
       const g = await granteeIn(c, req.userId!, pid);
-      need(g, "orders.read_all", "orders.create", "orders.edit", "dashboard.own");
-      const t = await templateOf(c, pid);
-      const all = can(g, "orders.read_all");
-      const params: unknown[] = all ? [] : [req.userId];
-      if (cur) params.push(cur.at, cur.id);
-      params.push(limit + 1);
-      const sql = listSql(all, !!cur).replace("__LIMIT__", `$${params.length}`);
+      need(g, "orders.read_all", "orders.create", "orders.edit", "dashboard.own", "reports.read", "dashboard.full");
+      const template = await templateOf(c, pid);
+      const t = q.board==="exceptions"?{...template,kanban:exceptionBuckets}:template;
+      const filter = orderQuery(q, pid, can(g, "orders.read_all") ? undefined : req.userId);
+      const { params, bind } = filter;
+      const scope = createHash("sha256")
+        .update(JSON.stringify([req.userId, filter.where, params]))
+        .digest("hex");
+      let where = filter.where;
+      if (q.cursor !== undefined) {
+        try {
+          const decoded = Buffer.from(q.cursor, "base64url").toString("utf8");
+          const legacy =
+            !Object.keys(q).some((k) => k !== "cursor" && k !== "limit") &&
+            /^(\d{4}-\d\d-\d\d [\d:.+-]+)\|([\da-f-]{36})$/i.exec(decoded);
+          const [at, id, tag] = legacy ? [legacy[1], legacy[2], scope] : JSON.parse(decoded);
+          if (tag !== scope || !UUID_RE.test(id) || !Number.isFinite(Date.parse(at))) throw new Error();
+          where += ` and (o.created_at,o.id)<(${bind(at)}::timestamptz,${bind(id)}::uuid)`;
+        } catch {
+          throw new HttpError(400, "invalid_cursor");
+        }
+      }
+      const sql = `select o.id,o.external_id as "externalId",o.total_cents as "totalCents",o.after_pay as "afterPay",o.released_at as "releasedAt",
+        o.created_at as "createdAt",o.created_at::text as "_cursorAt",c.name as "customerName",c.phone as "customerPhone",
+        o.tags,author.name as "authorName",s.paid_at as "paidAt",o.tracking_code as "trackingCode",ret.qty_returned as "qtyReturned",
+        ret.qty_discarded as "qtyDiscarded",ret.created_at as "returnedAt",ret.id as "returnId",
+        case when not pr.private or ${bind(can(g, "products.private.read") || can(g, "products.manage"))} then pr.name end as "productName",
+        case when not pr.private or ${bind(can(g, "products.private.read") || can(g, "products.manage"))} then pl.name end as "planName", o.tracking_synced as "trackingSynced", o.tracking_synced_at as "trackingSyncedAt",
+        s.platform_status as platform,s.shipping_status as shipping,s.payment_status as payment
+        ${orderJoins} left join app_users author on author.id=o.created_by left join order_returns ret on ret.order_id=o.id where ${where} order by o.created_at desc,o.id desc limit ${bind(limit + 1)}`;
       const fetched = (await c.query(sql, params)).rows as Record<string, any>[];
       const rows = fetched.slice(0, limit);
       const last = rows[rows.length - 1];
-      return { orders: rows.map(({ _cursorAt, ...r }) => ({ ...r, customerPhone: r.customerPhone ? maskPhone(r.customerPhone) : null,
-        buckets: deriveBuckets(t, { platform: r.platform, shipping: r.shipping, payment: r.payment }) })),
-        nextCursor: fetched.length > limit && last ? encodeCursor(last._cursorAt, last.id) : null };
+      return {
+        orders: rows.map(({ _cursorAt, ...r }) => ({
+          ...r,
+          customerPhone: r.customerPhone ? maskPhone(r.customerPhone) : null,
+          buckets: deriveBuckets(t, { platform: r.platform, shipping: r.shipping, payment: r.payment }),
+        })),
+        nextCursor:
+          fetched.length > limit && last
+            ? Buffer.from(JSON.stringify([last._cursorAt, last.id, scope])).toString("base64url")
+            : null,
+      };
     });
-  });
+  };
+  app.get<FilterRoute>("/v1/orders", { preHandler: authenticate }, listOrders);
+  app.post<FilterRoute>("/v1/orders/search", { preHandler: authenticate }, listOrders);
+  app.get<FilterRoute>("/v1/reports/orders", { preHandler: authenticate }, listOrders);
+  app.post<FilterRoute>("/v1/reports/orders/search", { preHandler: authenticate }, listOrders);
 
   app.get<{ Params: { id: string } }>("/v1/orders/:id", { preHandler: authenticate }, async (req, reply) => {
     const pid = project(req);
     if (!UUID_RE.test(req.params.id)) return reply.code(400).send({ error: "invalid_order" });
     return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
       const g = await granteeIn(c, req.userId!, pid);
-      need(g, "orders.read_all", "orders.create", "orders.edit", "dashboard.own");
+      need(g, "orders.read_all", "orders.create", "orders.edit", "dashboard.own","reports.read","dashboard.full");
       const o = (await c.query(
-        `select o.id, o.created_by, o.total_cents as "totalCents", o.after_pay as "afterPay", o.released_at as "releasedAt", o.external_id as "externalId",
+        `select o.id, o.created_by, o.total_cents as "totalCents", o.after_pay as "afterPay", o.released_at as "releasedAt", o.external_id as "externalId",o.scheduled_for::text as "scheduledFor",o.tags,
                 c.name as "customerName", c.phone, c.email, c.address, c.cpf_encrypted,
                 s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, s.paid_at as "paidAt", s.delivered_at as "deliveredAt"
            from orders o join order_status s on s.order_id = o.id left join customers c on c.id = o.customer_id where o.id = $1`, [req.params.id])).rows[0] as Record<string, any> | undefined;
       if (!o || (!can(g, "orders.read_all") && o.created_by !== req.userId)) throw new HttpError(404, "not_found");
       const { cpf_encrypted, created_by, phone, ...rest } = o;
+      const returned=(await c.query(`select r.created_at as "createdAt", r.qty_returned as restored,r.qty_discarded as discarded,
+        e.payload->>'reason' as reason,e.actor_id as "actorId",u.name as "actorName" from order_returns r
+        left join lateral(select actor_id,payload from order_events where order_id=r.order_id and axis='system'
+          and to_value in ('returned','discarded') order by id desc limit 1) e on true
+        left join app_users u on u.id=e.actor_id where r.order_id=$1`,[req.params.id])).rows[0];
       const events = (await c.query(`select axis, from_value as "from", to_value as "to", occurred_at as "at" from order_events where order_id = $1 order by id`, [req.params.id])).rows;
-      return { ...rest, phone: phone ? maskPhone(phone) : null, cpf: cpf_encrypted ? maskCpf(vault.decrypt(cpf_encrypted)) : null, events };
+      return { ...rest, returnInfo:returned??null, ownAfterDelivery: created_by === req.userId && DELIVERED.includes(rest.shipping), phone: phone ? maskPhone(phone) : null, cpf: cpf_encrypted ? maskCpf(vault.decrypt(cpf_encrypted)) : null, events };
     });
   });
 
@@ -157,19 +201,135 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
     return ok ? { ok: true } : reply.code(409).send({ error: "stale_state" });
   });
 
-  app.get("/v1/kanban", { preHandler: authenticate }, async (req) => {
+  app.post<{Params:{id:string}}>("/v1/orders/:id/contact-phone",{preHandler:authenticate},async(req,reply)=>{
+    const pid=project(req);
+    if(!UUID_RE.test(req.params.id)) throw new HttpError(400,"invalid_order");
+    const phone=await tx(pool,{userId:req.userId!,projectId:pid},async c=>{
+      const g=await granteeIn(c,req.userId!,pid);
+      need(g,"orders.edit");
+      const row=(await c.query(`select c.phone from orders o join customers c on c.id=o.customer_id
+        where o.id=$1 and o.project_id=$2 and ($3 or o.created_by=$4)`,
+        [req.params.id,pid,can(g,"orders.read_all"),req.userId])).rows[0] as {phone:string|null}|undefined;
+      if(!row?.phone)throw new HttpError(404,"not_found");
+      await audit(c,req.userId!,pid,"order.contact_phone","order",req.params.id);
+      return row.phone;
+    });
+    return reply.header("cache-control","no-store").send({phone});
+  });
+
+  app.patch<{Params:{id:string};Body:{tags:string[];previous:string[]}}>("/v1/orders/:id/tags",{preHandler:authenticate},async req=>{
+    const pid=project(req), {tags,previous}=req.body??{};
+    if(!UUID_RE.test(req.params.id) || !Array.isArray(tags) || tags.length>20 ||
+       tags.some(t=>typeof t!=="string" || !t.trim() || t.length>50) || !Array.isArray(previous) || !previous.every(t=>typeof t==="string"))
+      throw new HttpError(400,"invalid_tags");
+    const next=[...new Set(tags.map(t=>t.trim()))];
+    return tx(pool,{userId:req.userId!,projectId:pid},async c=>{
+      const g=await granteeIn(c,req.userId!,pid);
+      need(g,"orders.edit");
+      const row=(await c.query("select tags from orders where project_id=$1 and id=$2 and ($3 or created_by=$4) for update",[pid,req.params.id,can(g,"orders.read_all"),req.userId])).rows[0] as {tags:string[]}|undefined;
+      if(!row) throw new HttpError(404,"not_found");
+      if(JSON.stringify(previous)!==JSON.stringify(row.tags)) throw new HttpError(409,"stale_state");
+      await c.query("update orders set tags=$1 where id=$2",[next,req.params.id]);
+      await audit(c,req.userId!,pid,"order.tags","order",req.params.id,{before:row.tags.length,after:next.length});
+      return {tags:next};
+    });
+  });
+
+  const countOrders = async (req: import("fastify").FastifyRequest<FilterRoute>) => {
     const pid = project(req);
     return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
       const g = await granteeIn(c, req.userId!, pid);
-      need(g, "orders.read_all", "dashboard.full", "dashboard.own", "orders.create");
-      const t = await templateOf(c, pid);
+      need(g, "orders.read_all", "dashboard.full", "dashboard.own", "orders.create", "orders.edit", "reports.read");
+      const q=req.method==="POST"?req.body??{}:req.query;
+      const template=await templateOf(c,pid);
+      const t=q.board==="exceptions"?{...template,kanban:exceptionBuckets}:template;
       const all = can(g, "orders.read_all");
-      const rows = (await c.query(
-        `select s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, count(*)::int as n
-           from orders o join order_status s on s.order_id = o.id ${all ? "" : "where o.created_by = $1"} group by 1,2,3`, all ? [] : [req.userId])).rows as { platform: string; shipping: string; payment: string; n: number }[];
+      const filter = orderQuery(req.method === "POST" ? (req.body ?? {}) : req.query, pid, all ? undefined : req.userId);
+      const rows = (
+        await c.query(
+          `select s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, count(*)::int as n
+           ${orderJoins} where ${filter.where} group by 1,2,3`,
+          filter.params,
+        )
+      ).rows as { platform: string; shipping: string; payment: string; n: number }[];
       const counts: Record<string, number> = Object.fromEntries(t.kanban.map((k) => [k.key, 0]));
       for (const r of rows) for (const k of deriveBuckets(t, r)) counts[k] = (counts[k] ?? 0) + r.n;
-      return { buckets: t.kanban.map((k) => ({ key: k.key, label: k.label, count: counts[k.key] })) };
+      return {
+        total: rows.reduce((sum, r) => sum + r.n, 0),
+        buckets: t.kanban.map((k) => ({ key: k.key, label: k.label, count: counts[k.key] })),
+      };
+    });
+  };
+  app.get<FilterRoute>("/v1/kanban", { preHandler: authenticate }, countOrders);
+  app.post<FilterRoute>("/v1/kanban/search", { preHandler: authenticate }, countOrders);
+
+  app.get<{ Querystring: Record<string, string> }>("/v1/rankings", { preHandler: authenticate }, async (req,reply) => {
+    const pid = project(req);
+    const groups = {
+      product: ["pr.id", "pr.name"],
+      affiliate: ["a.id", "a.name"],
+      operator: ["o.created_by", "u.name"],
+    } as const;
+    const group = req.query.group ?? "product",
+      sort = req.query.sort ?? "orders";
+    const sorts:Record<string,string>={orders:"count(*)",gross:"sum(o.total_cents)",paid:"count(*) filter(where "+presets.paid+")",
+      conversion:"avg(("+presets.paid+")::int)",frustration:"avg(("+presets.frustrated+")::int)",after:"count(*) filter(where o.after_pay)",pre:"count(*) filter(where not o.after_pay)",ticket:"avg(o.total_cents)"};
+    const page=Number(req.query.page??"1");
+    if (!Object.hasOwn(groups,group)||!Object.hasOwn(sorts,sort)||!Number.isSafeInteger(page)||page<1||page>100000) throw new HttpError(400,"invalid_filter");
+    const csv=req.query.format==="csv";
+    const [id, label] = groups[group as keyof typeof groups];
+    return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
+      const g = await granteeIn(c, req.userId!, pid);
+      need(g, "reports.read", "dashboard.full", "dashboard.own");
+      const f = orderQuery(req.query, pid, can(g, "orders.read_all") ? undefined : req.userId);
+      const showPrivate=can(g,"products.manage")||can(g,"products.private.read");
+      const name=group==="product" && !showPrivate?"case when not pr.private then pr.name end":label;
+      const rows = await c.query(
+        `select ${id} as id,${name} as name,count(*)::int as orders,sum(o.total_cents)::text as gross,
+        count(*) filter(where o.after_pay)::int as "afterPay",count(*) filter(where not o.after_pay)::int as prepaid,
+        count(*) filter(where ${presets.paid})::int as paid,count(*) filter(where ${presets.frustrated})::int as frustrated,
+        round(avg(o.total_cents))::int as "ticketCents"
+        ${orderJoins} left join affiliates a on a.id=o.affiliate_id left join app_users u on u.id=o.created_by
+        where ${f.where} group by ${id},${name} order by ${sorts[sort]} desc,${id} nulls last ${csv?"":`limit 101 offset ${f.bind((page-1)*100)}`}`,
+        f.params,
+      );
+      if(csv){
+        const data=toCsv(rows.rows as Record<string,unknown>[],["name","orders","gross","paid","frustrated","afterPay","prepaid","ticketCents"]);
+        return reply.type("text/csv; charset=utf-8").header("content-disposition",'attachment; filename="ranking.csv"').send(data);
+      }
+      return { group, sort, page,more:rows.rows.length>100,rows: rows.rows.slice(0,100) };
+    });
+  });
+
+  app.get<{ Querystring: Record<string, string> }>("/v1/reports/summary", { preHandler: authenticate }, async (req) => {
+    const pid = project(req);
+    return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
+      const g = await granteeIn(c, req.userId!, pid);
+      need(g, "reports.read", "dashboard.full", "dashboard.own");
+      const f = orderQuery(req.query, pid, can(g, "orders.read_all") ? undefined : req.userId);
+      const transit =
+        "(select min(e.occurred_at) from order_events e where e.order_id=o.id and e.axis='shipping' and e.to_value='em_transito')";
+      const series = await c.query(
+        `select (o.created_at at time zone 'America/Sao_Paulo')::date::text as day,
+        count(*)::int as orders, sum(o.total_cents)::text as gross,coalesce(sum(o.total_cents) filter(where ${presets.paid}),0)::text as paid
+        ${orderJoins} where ${f.where} group by 1 order by 1`,
+        f.params,
+      );
+      const result = await c.query(
+        `select count(*)::int as orders,
+        ${Object.entries(presets)
+          .map(([key, sql]) => `count(*) filter(where ${sql})::int as ${key}`)
+          .join(",")},
+        count(*) filter(where s.delivered_at>=tr.start)::int as sample,
+        avg(extract(epoch from s.delivered_at-tr.start)/86400) filter(where s.delivered_at>=tr.start)::float8 as days,
+        now() as "updatedAt" ${orderJoins} cross join lateral(select ${transit} as start) tr where ${f.where}`,
+        f.params,
+      );
+      const byUf=await c.query(`select nullif(upper(c.address->>'uf'),'') as uf,count(*)::int as sample,
+        avg(extract(epoch from s.delivered_at-tr.start)/86400)::float8 as days
+        ${orderJoins} cross join lateral(select ${transit} as start) tr
+        where ${f.where} and s.delivered_at>=tr.start group by 1 order by 1 nulls last`,f.params);
+      return { ...(result.rows[0] as Record<string, unknown>), byDay: series.rows, byUf:byUf.rows };
     });
   });
 

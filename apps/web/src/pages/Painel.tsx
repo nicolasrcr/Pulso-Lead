@@ -1,3 +1,4 @@
+import { Analise } from "./Analise";
 import { formatBps, formatBrl } from "../format";
 import { volumeMessage } from "../volume";
 import { Button, Card, Notice, Table, useLoad, useAction, ActionMsg } from "../ui";
@@ -9,15 +10,16 @@ const Stat = ({ k, v }: { k: string; v: string }) => (
   </div>
 );
 
-export function Painel({ api, projectId, caps }: { api: ApiClient; projectId: string; caps: string[] }) {
-  const dash = useLoad(() => api.dashboard(), [api, projectId]);
+export function Painel({ api, projectId, caps,onReport }: { api: ApiClient; projectId: string; caps: string[];onReport?:(q:Record<string,string>)=>void }) {
+  const dash = useLoad(() => caps.includes("dashboard.full") ? api.dashboard() : Promise.resolve(null), [api, projectId]);
   const kanban = useLoad(() => api.kanban(), [api, projectId]);
-  const volume = useLoad(() => api.volume(), [api, projectId]);
+  const volume = useLoad(() => caps.some(c=>["orders.read_all","orders.create","users.manage","dashboard.full"].includes(c)) ? api.volume() : Promise.resolve(null), [api, projectId]);
   const act = useAction();
   const vmsg = volume.data ? volumeMessage(volume.data) : null;
   const d = dash.data;
   return (
     <div>
+      {onReport && caps.some(c=>["dashboard.full","dashboard.own","reports.read"].includes(c)) && <Analise api={api} projectId={projectId} caps={caps} onReport={onReport}/>}
       {vmsg && <Notice kind={vmsg.level === "danger" ? "error" : "info"}>{vmsg.text}</Notice>}
       {dash.error && <Notice kind="error">{dash.error}</Notice>}
       {d?.anyStale && <Notice kind="error">Alguns números estão desatualizados.{" "}

@@ -5,7 +5,7 @@ const keys = (caps: string[], platformAdmin = false, hasProject = true) => visib
 
 describe("menu por capability", () => {
   it("operador de atendimento vê só painel, pedidos e importação", () => {
-    expect(keys(["orders.create", "notes.create", "dashboard.own"])).toEqual<PageKey[]>(["painel", "pedidos", "importar"]);
+    expect(keys(["orders.create", "notes.create", "dashboard.own"])).toEqual<PageKey[]>(["painel", "pedidos", "frustracoes", "importar", "avisos"]);
   });
   it("administrador vê tudo do projeto, menos o back-office", () => {
     const all = ["orders.read_all", "orders.edit", "orders.create", "products.manage", "users.manage", "reports.read", "dashboard.full"];
@@ -17,5 +17,5 @@ describe("menu por capability", () => {
     expect(keys([], true, false)).toEqual<PageKey[]>(["backoffice"]);
     expect(keys(["users.manage"], false, false)).toEqual([]);
   });
-  it("sem nenhuma capability só há o painel", () => { expect(keys([])).toEqual<PageKey[]>(["painel"]); });
+  it("sem nenhuma capability só há o painel", () => { expect(keys([])).toEqual<PageKey[]>(["painel","avisos"]); });
 });

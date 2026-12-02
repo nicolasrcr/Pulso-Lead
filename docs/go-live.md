@@ -28,3 +28,23 @@ Legenda: ✅ pronto e testado · 🟡 pronto contra contrato/mock, **falta crede
 4. Conferir dashboards e comissão com 10 pedidos reais.
 5. Definir `SYSTEM_USER_ID`, `CPF_KEY` (backup em cofre) e alertas em `/ready`.
 6. Assinatura do cliente: `POST /v1/backoffice/organizations/:id/subscription` → `status ativo` (registra o go-live).
+
+## Atualização V2
+
+Aplique as migrations 0013 a 0019 antes de iniciar a API atualizada. O cadastro manual usa uma chave UUID por intenção. Os vínculos antigos continuam com as permissões anteriores. Uma nova versão de perfil é aplicada individualmente em Equipe.
+
+Para homologar a interface por projeto, escolha Quadro Kanban em Equipe → Visualização inicial de pedidos neste projeto. Projetos legados abrem na tabela até a ativação. Novos projetos que usam a configuração padrão abrem no quadro. A alternância manual continua disponível. A reversão de aplicação pode manter as migrations aditivas.
+
+Em produção (`NODE_ENV=production`), configure `APPROVED_SALES_PROVIDERS` com os identificadores dos provedores já homologados antes de trocar a versão. Uma lista vazia suspende a criação de conectores, ingestão e reprocessamento de vendas. As contas J&T têm configuração independente.
+
+O ranking de criador usa `orders.created_by`, inclusive para importações e pedidos criados por contas técnicas. A amostra logística inclui pedidos criados no período com primeiro evento de trânsito anterior ou igual à entrega. O quadro permite múltiplas colunas por pedido. A contagem única aparece no topo.
+
+### Complemento do inventário operacional
+
+Aplique 0016 e 0017 junto da versão da API. No quadro de Frustrações, cada coluna usa o estado atual do Pulso. Frustrados usa plataforma `frustrado`, Roubos usa plataforma `roubo` ou envio `roubado`, Devolvido com Reverso usa envio `retornado_reverso`, Retornado usa envio `devolvido` e Cancelado Sem Custo usa plataforma `cancelado_sem_custo`. O total conta pedidos únicos. Um mesmo pedido pode contribuir para duas colunas. Reportados e a frustração automática por prazo dependem de definição do gatilho.
+
+Os indicadores usam a data de criação do pedido e os filtros do projeto. Enviados reúne os estados atuais coletado, enviado, em trânsito, rota de entrega e entregue (incluindo caixa inteligente). Falha de entrega reúne não entregue e entrega falhou. No ranking, conversão é a quantidade com pagamento pago dividida pelos pedidos do grupo. Frustração é a quantidade com plataforma frustrado dividida pelo mesmo total. Ticket médio divide a soma do valor bruto em centavos pela quantidade de pedidos e arredonda ao centavo. Pós-pago e antecipado usam a modalidade do pedido. As fórmulas são definições do Pulso.
+
+Avisos são internos ao projeto. Administradores publicam, membros consultam, e a ciência é individual e explícita. A identidade editável muda o nome e a cor no seletor interno. Movimentos de estoque anteriores à migration preservam o autor desconhecido.
+
+O cartão apresenta o telefone mascarado. A consulta do número integral exige permissão de edição e acesso ao pedido, é registrada em auditoria e ocorre ao selecionar a ação de contato no detalhe. O link de WhatsApp abre a conversa sem enviar mensagem.

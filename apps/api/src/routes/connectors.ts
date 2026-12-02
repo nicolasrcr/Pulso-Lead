@@ -11,7 +11,7 @@ import { processSaleEvent } from "../sales/processor.ts";
 import { applyCarrierEvents } from "../tracking/sync.ts";
 import { audit } from "../audit.ts";
 
-export interface ConnectorDeps { box: SecretBox; vault: CpfVault; carriers: CarrierFactory; systemUserId?: string }
+export interface ConnectorDeps { box: SecretBox; vault: CpfVault; carriers: CarrierFactory; systemUserId?: string; approvedProviders?: readonly string[] }
 
 const eq = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 const reqStr = (v: unknown, max: number, code: string) => { if (typeof v !== "string" || !v.trim() || v.length > max) throw new HttpError(400, code); return v.trim(); };
@@ -20,10 +20,13 @@ export function registerConnectorRoutes(app: FastifyInstance, pool: pg.Pool, aut
   const project = (req: { projectId?: string }) => { if (!req.projectId) throw new HttpError(400, "project_required"); return req.projectId; };
   const as = (req: { userId?: string; projectId?: string }) => ({ userId: req.userId!, projectId: project(req) });
 
+  const approved=(provider:string)=>d.approvedProviders===undefined || d.approvedProviders.includes(provider);
+
   // ---- Conectores de venda (URL própria + segredo mostrado uma única vez) ----
   app.post<{ Body: { provider?: string } }>("/v1/connectors", { preHandler: authenticate }, async (req, reply) => {
     const provider = req.body?.provider;
     if (!(PROVIDERS as readonly string[]).includes(provider ?? "")) return reply.code(400).send({ error: "invalid_provider" });
+    if (!approved(provider!)) return reply.code(409).send({error:"provider_not_approved"});
     const secret = `conn_${randomBytes(24).toString("hex")}`;
     const ctx = as(req);
     const id = await tx(pool, ctx, async (c) => {
@@ -39,7 +42,8 @@ export function registerConnectorRoutes(app: FastifyInstance, pool: pg.Pool, aut
     const ctx = as(req);
     return tx(pool, ctx, async (c) => {
       need(await granteeIn(c, ctx.userId, ctx.projectId), "users.manage");
-      return { connectors: (await c.query(`select id, provider, active, created_at as "createdAt" from sale_connectors order by created_at`)).rows };
+      const connectors=(await c.query(`select id, provider, active, created_at as "createdAt" from sale_connectors order by created_at`)).rows as {provider:string;active:boolean}[];
+      return {connectors:connectors.map(c=>({...c,active:c.active && approved(c.provider)})), approvedProviders:PROVIDERS.filter(approved)};
     });
   });
 
@@ -83,6 +87,7 @@ export function registerConnectorRoutes(app: FastifyInstance, pool: pg.Pool, aut
     if (!conn) return reply.code(404).send({ error: "not_found" });
     const given = (req.headers["x-webhook-token"] as string | undefined) ?? req.query.token ?? "";
     if (!eq(given, d.box.open(conn.secretSealed))) return reply.code(401).send({ error: "unauthorized" });
+    if (!approved(conn.provider)) return reply.code(409).send({error:"provider_not_approved"});
     const payload = (req.body ?? {}) as unknown;
     const eventId = mapSale(conn.provider, payload)?.eventId ?? `raw:${createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 40)}`;
     const sys = { userId: d.systemUserId, projectId: conn.projectId };
@@ -111,7 +116,7 @@ export function registerConnectorRoutes(app: FastifyInstance, pool: pg.Pool, aut
     const ctx = as(req);
     return tx(pool, ctx, async (c) => {
       need(await granteeIn(c, ctx.userId, ctx.projectId), "products.manage");
-      const ids = (await c.query("select id from webhook_events_raw where status in ('unlinked','failed') order by received_at limit 200")).rows as { id: string }[];
+      const ids = (await c.query("select id from webhook_events_raw where status in ('unlinked','failed') and provider=any($1::text[]) order by received_at limit 200",[PROVIDERS.filter(approved)])).rows as { id: string }[];
       const out: Record<string, number> = {};
       for (const e of ids) { const r = await processSaleEvent(c, d.vault, ctx.userId, e.id); out[r] = (out[r] ?? 0) + 1; }
       return { reprocessed: ids.length, outcomes: out };
