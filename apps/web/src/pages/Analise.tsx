@@ -99,7 +99,7 @@ export function Analise({
             <p>
               Do primeiro trânsito à entrega:{" "}
               {summary.data.days === null
-                ? "—"
+                ? "-"
                 : summary.data.days.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " dias"}{" "}
               · Amostra: {summary.data.sample} pedidos
             </p>
