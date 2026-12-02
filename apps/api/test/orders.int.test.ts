@@ -85,7 +85,7 @@ run("API — catálogo, estoque e pedidos (Postgres real, papel app_user)", () =
     expect(d.cpf).toBe("***.***.***-25");
     expect(d.phone).toBe("(61) *****-**34");
     expect(JSON.stringify(d)).not.toContain(CPF);
-    expect([d.platform, d.shipping, d.payment]).toEqual(["criado", "sem_status", "sem_status"]);
+    expect([d.platform, d.shipping, d.payment]).toEqual(["em_analise", "sem_status", "sem_status"]);
   });
 
   it("valida entrada: CPF inválido, plano de outro projeto, total negativo", async () => {
@@ -137,6 +137,10 @@ run("API — catálogo, estoque e pedidos (Postgres real, papel app_user)", () =
 
   it("liberação: baixa única mesmo com chamadas concorrentes; sem estoque = 409 e nada baixado", async () => {
     const id = (await order(op1, planA1)).json().id as string;
+    const blocked = await post(boss, `/v1/orders/${id}/release`);
+    expect([blocked.statusCode, blocked.json().error]).toEqual([409, "awaiting_analysis"]);
+    expect((await post(boss, `/v1/orders/${id}/transition`, { axis: "platform", from: "em_analise", to: "cobrado" })).statusCode).toBe(400); // não pula a autorização
+    expect((await post(boss, `/v1/orders/${id}/transition`, { axis: "platform", from: "em_analise", to: "criado" })).statusCode).toBe(200);
     const rs = await Promise.all(Array.from({ length: 5 }, () => post(boss, `/v1/orders/${id}/release`)));
     expect(rs.every((r) => r.statusCode === 200)).toBe(true);
     expect(rs.filter((r) => r.json().released).length).toBe(1);
@@ -144,6 +148,7 @@ run("API — catálogo, estoque e pedidos (Postgres real, papel app_user)", () =
     const q = (s: string) => items.find((i) => i.sku === s)!.quantity;
     expect([q("CAIXA"), q("FRASCO")]).toEqual([9, 1]);
     const big = (await order(op1, planA1x3)).json().id as string;
+    await post(boss, `/v1/orders/${big}/transition`, { axis: "platform", from: "em_analise", to: "criado" });
     expect((await post(boss, `/v1/orders/${big}/release`)).statusCode).toBe(409);
     const after = (await get(boss, "/v1/stock-items")).json().items as { sku: string; quantity: number }[];
     expect(after.find((i) => i.sku === "CAIXA")!.quantity).toBe(9);

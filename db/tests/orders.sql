@@ -55,7 +55,7 @@ do $$ declare r jsonb; oid uuid; begin
         '{"name":"Cliente","phone":"61999991234","cpf_hash":"h1"}', '\xdeadbeef', 19900, true, null, 'ext-1', 'created', null);
   assert (r->>'created')::boolean, 'cria pedido novo';
   oid := (r->>'id')::uuid;
-  assert (select platform_status||'/'||shipping_status||'/'||payment_status from order_status where order_id = oid) = 'criado/sem_status/sem_status', 'eixos iniciais (After Pay)';
+  assert (select platform_status||'/'||shipping_status||'/'||payment_status from order_status where order_id = oid) = 'em_analise/sem_status/sem_status', 'eixos iniciais: todo pedido nasce em pré-análise';
   assert (select count(*) from order_events where order_id = oid and axis = 'system') = 1, 'evento de criação';
   assert (select created_by from orders where id = oid) = '00000000-0000-0000-0000-00000000001a', 'registra o autor';
   r := app.create_order('00000000-0000-0000-0000-0000000000a1','00000000-0000-0000-0000-0000000007a1', null,
@@ -112,6 +112,8 @@ end $$;
 do $$ declare r jsonb; oid uuid; r2 jsonb; begin
   perform pg_temp.as_user('00000000-0000-0000-0000-00000000001a');
   oid := (select id from orders where external_id = 'ext-1');
+  assert pg_temp.try(format($q$ select app.release_order(%L) $q$, oid)) = 'PA001', 'sem autorização não baixa estoque';
+  perform app.transition_order(oid,'platform','em_analise','criado',now(),null);
   r := app.release_order(oid);
   assert (r->>'released')::boolean, 'libera';
   assert (select quantity from stock_items where sku='CAIXA') = 9 and (select quantity from stock_items where sku='FRASCO') = 1, 'baixa pela BOM';
@@ -126,6 +128,7 @@ do $$ declare r jsonb; oid uuid; code text; begin
   perform pg_temp.as_user('00000000-0000-0000-0000-00000000001a');
   r := app.create_order('00000000-0000-0000-0000-0000000000a1','00000000-0000-0000-0000-0000000007a3', null, '{"name":"3 frascos"}', null, 39900, true, null, null, 'created', null);
   oid := (r->>'id')::uuid;
+  perform app.transition_order(oid,'platform','em_analise','criado',now(),null);
   code := pg_temp.try(format($q$ select app.release_order(%L) $q$, oid));
   assert code = '55000', 'estoque insuficiente = 55000, veio ' || code;
   assert (select quantity from stock_items where sku='CAIXA') = 9, 'o primeiro item não foi baixado (rollback do bloco)';

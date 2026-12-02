@@ -28,7 +28,10 @@ create function pg_temp.as_user(u text) returns void language sql as $$
 create function pg_temp.try(q text) returns text language plpgsql as $$
 begin execute q; return 'ok'; exception when others then return sqlstate; end $$;
 create function pg_temp.mk(proj text, plan text, total int, ext text, uf text) returns uuid language plpgsql as $$
-begin return (app.create_order(proj::uuid, plan::uuid, null, jsonb_build_object('name','C','address',jsonb_build_object('uf',uf)), null, total, true, null, ext, 'created', null)->>'id')::uuid; end $$;
+declare o uuid; begin
+  o := (app.create_order(proj::uuid, plan::uuid, null, jsonb_build_object('name','C','address',jsonb_build_object('uf',uf)), null, total, true, null, ext, 'created', null)->>'id')::uuid;
+  perform app.transition_order(o,'platform','em_analise','criado',now(),null);
+  return o; end $$;
 
 -- cenário: E1 com 3 pedidos (SP pago+entregue, SP criado, RJ devolvido), E2 com 1
 do $$ declare a uuid; b uuid; c uuid; d uuid; begin

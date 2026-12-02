@@ -5,6 +5,7 @@ import { ApiError, type OrderDetail, OrderRow as OrderRowT } from "../api";
 import { formatBrl } from "../format";
 import { parseBrDateTimeLocal, parseMoneyToCents } from "../rules";
 import { ActionMsg, Badge, Button, Card, saveTextFile, Field, fmtDate, humanize, Input, Notice, Select, Table, useAction, useLoad } from "../ui";
+import { JtBadge } from "../jt";
 import type { PageProps } from "./types";
 
 const label = (axis: "platform" | "payment" | "shipping", key: string) => posPagoV1.axes[axis].statuses.find((s) => s.key === key)?.label ?? humanize(key);
@@ -311,7 +312,7 @@ function OrderResults({
             {head:"Pago em",cell:o=>fmtDate(o.paidAt)},
             ...(query.preset==="returned"?[
               {head:"Devolução",cell:(o:OrderRowT)=>o.returnId??"-"},
-              {head:"Rastreio",cell:(o:OrderRowT)=>o.trackingCode??"-"},
+              {head:"Rastreio",cell:(o:OrderRowT)=>o.trackingCode?<JtBadge text={o.trackingCode}/>:"-"},
               {head:"Qtd. devolvida",cell:(o:OrderRowT)=>o.qtyReturned??0},
               {head:"Qtd. descartada",cell:(o:OrderRowT)=>o.qtyDiscarded??0},
               {head:"Registrada em",cell:(o:OrderRowT)=>fmtDate(o.returnedAt)}
@@ -426,18 +427,20 @@ function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api
         <h3>Pedido</h3><p>{o.externalId??o.id} · {formatBrl(o.totalCents)} · {o.afterPay?"Pós-pago":"Antecipado"} {o.scheduledFor && "· Liberação em "+o.scheduledFor.split("-").reverse().join("/")}</p>
         <p>Plataforma <Badge>{label("platform", o.platform)}</Badge> Pagamento <Badge>{label("payment", o.payment)}</Badge> Transporte <Badge>{label("shipping", o.shipping)}</Badge> {o.releasedAt ? <Badge tone="ok">Estoque liberado</Badge> : <Badge tone="warn">Estoque não liberado</Badge>}</p>
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap", marginBottom: "var(--space-3)" }}>
-          {can("orders.edit") && !o.releasedAt && <Button disabled={act.busy} onClick={() => act.run(async () => { await api.releaseOrder(id); refresh(); }, "Estoque liberado.")}>Liberar estoque</Button>}
+          {can("orders.edit") && !o.releasedAt && o.platform !== "em_analise" && <Button disabled={act.busy} onClick={() => act.run(async () => { await api.releaseOrder(id); refresh(); }, "Estoque liberado.")}>Liberar estoque</Button>}
           {(can("orders.status.all") || can("billing.status") || (o.ownAfterDelivery && can("orders.status.own_after_delivery"))) && nextOf("payment", o.payment).map((to) => <Button key={`p${to}`} kind="secondary" disabled={act.busy} onClick={() => doTransition("payment", o.payment, to)}>Pagamento → {label("payment", to)}</Button>)}
           {(can("orders.status.all") || (o.ownAfterDelivery && can("orders.status.own_after_delivery"))) && nextOf("platform", o.platform).map((to) => <Button key={`s${to}`} kind="secondary" disabled={act.busy} onClick={() => doTransition("platform", o.platform, to)}>Plataforma → {label("platform", to)}</Button>)}
           {can("orders.edit") && <>
-            {["cobrado","inadimplente"].includes(o.platform) && <><Field label="Motivo da devolução"><Input maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></Field>
+            {["cobrado","inadimplente","frustrado"].includes(o.platform) && <><Field label="Motivo da devolução"><Input maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></Field>
             <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => { await api.returnOrder(id, "returned",reason||undefined); refresh(); }, "Devolução registrada (estoque reposto).")}>Devolvido (repõe estoque)</Button>
             <Button kind="danger" disabled={act.busy} onClick={() => { if (confirm("Registrar como descartado? O estoque não será reposto.")) act.run(async () => { await api.returnOrder(id, "discarded",reason||undefined); refresh(); }, "Devolução registrada (descartado)."); }}>Descartado</Button></>}
             <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => { await api.resendTracking(id); refresh(); }, "Rastreio reenviado.")}>Reenviar rastreio</Button></>}
         </div>
         <h3>Pagamento</h3><p>{label("payment",o.payment)} {o.paidAt && fmtDate(o.paidAt)}</p>
         <h3>Transporte</h3><p>{label("shipping",o.shipping)} {o.deliveredAt && fmtDate(o.deliveredAt)}</p>
-        {can("orders.edit") && <Shipment api={api} id={id} onDone={refresh} />}
+        {o.trackingCode && <p><JtBadge /> · {o.trackingCode}{o.weights?.[0] && ` · peso aferido ${(o.weights[0].weightGrams / 1000).toLocaleString("pt-BR")} kg`}</p>}
+        {o.platform === "em_analise" && <p role="status">Pedido em pré-análise (Reportado). Estoque e envio são liberados depois que ele for autorizado.</p>}
+        {can("orders.edit") && o.platform !== "em_analise" && <Shipment api={api} id={id} onDone={refresh} />}
         {o.returnInfo && <section><h3>Devolução</h3><p>{o.returnInfo.restored?"Devolvido":"Descartado"} · {fmtDate(o.returnInfo.createdAt)} · {o.returnInfo.actorName??o.returnInfo.actorId??"Sem autor registrado"}</p><p>{o.returnInfo.reason??"Sem motivo registrado"}</p></section>}
         <h3>Histórico</h3>
         <Table rows={o.events} rowKey={(e) => `${e.at}${e.axis}${e.to}`} cols={[{ head: "Quando", cell: (e) => fmtDate(e.at) }, { head: "Eixo", cell: (e) => humanize(e.axis) }, { head: "De", cell: (e) => e.from ? humanize(e.from) : "-" }, { head: "Para", cell: (e) => humanize(e.to) }]} />
@@ -450,19 +453,23 @@ function Shipment({ api, id, onDone }: { api: PageProps["api"]; id: string; onDo
   const act = useAction();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
-  const [f, setF] = useState({ weight: "", l: "", w: "", h: "", nfNumber: "", nfSeries: "1", nfKey: "", nfDate: "", nfTax: "" });
+  const [f, setF] = useState({ weight: "", l: "", w: "", h: "", nfNumber: "", nfSeries: "1", nfKey: "", nfDate: "", nfTax: "", type: "nfe", cteKey: "", ncm: "" });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const issuedAt = parseBrDateTimeLocal(f.nfDate);
   const grams = Math.round(Number(f.weight.replace(",", ".")) * 1000);
-  const valid = grams > 0 && Number(f.l) > 0 && Number(f.w) > 0 && Number(f.h) > 0 && /^\d{44}$/.test(f.nfKey) && !!issuedAt && !!f.nfNumber && /^\d{14}$/.test(f.nfTax.replace(/\D/g, ""));
+  const key = (v: string) => /^\d{44}$/.test(v);
+  const fiscal = f.type === "nfe" || f.type === "cte";
+  const docOk = f.type === "dc" ? !!f.nfNumber : f.type === "dce" ? key(f.nfKey) : key(f.nfKey) && !!f.nfNumber && /^\d{14}$/.test(f.nfTax.replace(/\D/g, "")) && (f.type !== "cte" || key(f.cteKey));
+  const valid = grams > 0 && Number(f.l) > 0 && Number(f.w) > 0 && Number(f.h) > 0 && !!issuedAt && docOk;
   return (
     <div style={{ marginBottom: "var(--space-3)" }}>
       <Button kind="secondary" onClick={() => setOpen(!open)}>{open ? "Ocultar envio" : "Etiqueta / rastreio"}</Button>
       {open && <div style={{ marginTop: "var(--space-3)" }}>
+        <p><JtBadge text="Envio feito pela J&T Express" /></p>
         <ActionMsg msg={act.msg} />
         <form onSubmit={(e) => { e.preventDefault(); act.run(async () => {
           const r = await api.createShipment(id, { parcel: { weightGrams: grams, lengthCm: Number(f.l), widthCm: Number(f.w), heightCm: Number(f.h) },
-            invoice: { number: f.nfNumber, series: f.nfSeries, accessKey: f.nfKey, issuedAt, issuerTaxId: f.nfTax.replace(/\D/g, "") } });
+            invoice: { type: f.type, number: f.nfNumber, series: f.nfSeries, accessKey: f.nfKey, issuedAt, issuerTaxId: f.nfTax.replace(/\D/g, ""), ...(f.type === "cte" ? { cteKey: f.cteKey } : {}) } });
           onDone(); return r;
         }, "Etiqueta gerada."); }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: "var(--space-3)" }}>
@@ -470,12 +477,16 @@ function Shipment({ api, id, onDone }: { api: PageProps["api"]; id: string; onDo
             <Field label="Comprimento (cm)"><Input value={f.l} onChange={set("l")} inputMode="numeric" /></Field>
             <Field label="Largura (cm)"><Input value={f.w} onChange={set("w")} inputMode="numeric" /></Field>
             <Field label="Altura (cm)"><Input value={f.h} onChange={set("h")} inputMode="numeric" /></Field>
-            <Field label="NF-e número"><Input value={f.nfNumber} onChange={set("nfNumber")} /></Field>
-            <Field label="Série"><Input value={f.nfSeries} onChange={set("nfSeries")} /></Field>
-            <Field label="Chave (44 dígitos)"><Input value={f.nfKey} onChange={set("nfKey")} inputMode="numeric" aria-invalid={f.nfKey !== "" && !/^\d{44}$/.test(f.nfKey)} /></Field>
+            <Field label="Documento"><Select value={f.type} onChange={set("type")}><option value="nfe">NF-e</option><option value="dc">Declaração de conteúdo</option><option value="dce">DC-e</option><option value="cte">CT-e (subcontratação ou redespacho)</option></Select></Field>
+            {f.type !== "dce" && <Field label="Número do documento"><Input value={f.nfNumber} onChange={set("nfNumber")} /></Field>}
+            {fiscal && <Field label="Série"><Input value={f.nfSeries} onChange={set("nfSeries")} /></Field>}
+            {f.type !== "dc" && <Field label="Chave (44 dígitos)"><Input value={f.nfKey} onChange={set("nfKey")} inputMode="numeric" aria-invalid={f.nfKey !== "" && !key(f.nfKey)} /></Field>}
+            {f.type === "cte" && <Field label="Chave do CT-e"><Input value={f.cteKey} onChange={set("cteKey")} inputMode="numeric" /></Field>}
             <Field label="Emissão"><Input type="datetime-local" value={f.nfDate} onChange={set("nfDate")} /></Field>
-            <Field label="CNPJ do emitente"><Input value={f.nfTax} onChange={set("nfTax")} inputMode="numeric" /></Field>
+            {fiscal && <Field label="CNPJ do emitente"><Input value={f.nfTax} onChange={set("nfTax")} inputMode="numeric" /></Field>}
+            {f.type === "dce" && <Field label="NCM (para emitir DC-e)"><Input value={f.ncm} onChange={set("ncm")} inputMode="numeric" maxLength={8} /></Field>}
           </div>
+          {f.type === "dce" && <Button type="button" kind="secondary" disabled={act.busy || !/^\d{8}$/.test(f.ncm)} onClick={() => act.run(async () => { const r = await api.applyDce(id, f.ncm); setF((v) => ({ ...v, nfKey: r.accessKey })); return r; }, "DC-e emitida.")}>Emitir DC-e pela J&T</Button>}
           <Button type="submit" disabled={act.busy || !valid}>Gerar etiqueta na transportadora</Button>
         </form>
         <form onSubmit={(e) => { e.preventDefault(); act.run(async () => { await api.setTracking(id, code); onDone(); }, "Rastreio salvo."); }} style={{ marginTop: "var(--space-3)", display: "flex", gap: "var(--space-2)", alignItems: "end" }}>

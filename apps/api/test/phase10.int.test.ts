@@ -42,12 +42,17 @@ run("API — J&T completa: etiqueta PDF, assinatura de rastreio e pushes de stat
     await admin.query("insert into memberships (user_id, organization_id, project_id, role, capabilities, approved_at) values ($1,$2,$3,$4,$5,now())", [reg.json().id, org, project, role, caps]);
     return { id: reg.json().id, headers: { authorization: `Bearer ${token}`, "x-project-id": project } };
   }
-  const post = (h: H, url: string, payload?: unknown) => app.inject({ method: "POST", url, headers: h.headers, payload: payload as object });
+  /** Cria pedidos já autorizados na pré-análise (a própria pré-análise é testada em orders.int e commission.int). */
+  const post = async (h: H, url: string, payload?: unknown) => {
+    const r = await app.inject({ method: "POST", url, headers: h.headers, payload: payload as object });
+    if (url === "/v1/orders" && r.statusCode === 201) await admin.query("update order_status set platform_status = 'criado' where order_id = $1 and platform_status = 'em_analise'", [r.json().id]);
+    return r;
+  };
   const get = (h: H, url: string) => app.inject({ method: "GET", url, headers: h.headers });
   const shipping = async () => (await admin.query("select shipping_status from order_status where order_id = $1", [orderId])).rows[0].shipping_status as string;
   const events = async () => (await admin.query("select count(*)::int as n from order_events where order_id = $1 and axis = 'shipping'", [orderId])).rows[0].n as number;
   /** Push como a J&T envia: form-urlencoded, header digest sobre o bizContent exato. */
-  const push = (kind: "trajectory" | "status", biz: object, over: { account?: string; digest?: string; apiAccount?: string; id?: string } = {}) => {
+  const push = (kind: "trajectory" | "status" | "weight", biz: object, over: { account?: string; digest?: string; apiAccount?: string; id?: string } = {}) => {
     const bizContent = JSON.stringify(biz);
     const digest = over.digest ?? createHash("md5").update(bizContent + creds.privateKey).digest("base64");
     return app.inject({ method: "POST", url: `/v1/hooks/carriers/${over.id ?? accountId}/${kind}`,
@@ -139,6 +144,18 @@ run("API — J&T completa: etiqueta PDF, assinatura de rastreio e pushes de stat
       const digest = createHash("md5").update(biz + creds.privateKey).digest("base64");
       const r = await app.inject({ method: "POST", url: `/v1/hooks/carriers/${accountId}/trajectory`, headers: { "content-type": "application/x-www-form-urlencoded", apiAccount: creds.apiAccount, digest }, payload: new URLSearchParams({ bizContent: biz }).toString() });
       expect(r.statusCode).toBe(401);
+    });
+  });
+
+  describe("push de peso", () => {
+    it("grava uma única vez mesmo com reenvio, aparece no pedido e não vaza para outro projeto", async () => {
+      const biz = { billCode, weight: "0.75", length: "20", width: "15", height: "10" };
+      expect((await push("weight", biz, { digest: "x" })).statusCode).toBe(401);
+      for (let i = 0; i < 2; i++) expect((await push("weight", biz)).statusCode).toBe(200);
+      const o = (await get(boss, `/v1/orders/${orderId}`)).json();
+      expect(o.weights).toHaveLength(1);
+      expect(o.weights[0]).toMatchObject({ weightGrams: 750, lengthCm: 20 });
+      expect((await get(boss2, `/v1/orders/${orderId}`)).statusCode).toBe(404);
     });
   });
 

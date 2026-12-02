@@ -50,10 +50,20 @@ export function parseStatusPush(biz: Obj): StatusPush {
   if (!txlogisticId && !String(biz.billCode ?? "").trim()) throw new JtPushError("push de status sem txlogisticId/billCode");
   const scanType = String(biz.scanType ?? "");
   const t = norm(scanType);
-  const status: ShippingStatus | undefined = /cancel|取消/.test(t) ? "cancelado" : /(^|\b)(coletad|collected|picked)|揽收/.test(t) ? "coletado" : undefined;
+  const status: ShippingStatus | undefined = /cancel|取消/.test(t) ? "cancelado" : /(^|\b)(coletad|collected|picked)|揽收|揽件|已取件|已入仓/.test(t) ? "coletado" : undefined;
   return {
     txlogisticId, jtOrderId, scanType, status, occurredAt: parseJtTime(biz.time),
     billCode: biz.billCode ? String(biz.billCode) : undefined, networkName: biz.networkName, pickStaffName: biz.pickStaffName,
-    pickStaffPhone: biz.pickStaffPhone, weightKg: biz.weight ? String(biz.weight) : undefined, reason: biz.reason,
+    pickStaffPhone: biz.pickStaffPhone, weightKg: biz.weight ?? biz.Weight ? String(biz.weight ?? biz.Weight) : undefined, reason: biz.reason,
   };
+}
+
+export interface WeightPush { billCode: string; weightGrams: number; lengthCm: number; widthCm: number; heightCm: number }
+/** Push de peso aferido: `billCode`, medidas em cm e `packageChargeWeight` (kg, peso faturável). */
+export function parseWeightPush(biz: Obj): WeightPush {
+  const billCode = String(biz.billCode ?? "").trim();
+  const kg = Number(String(biz.packageChargeWeight ?? biz.weight ?? "").replace(",", "."));
+  const cm = (v: unknown) => { const n = Math.round(Number(v ?? 0)); return Number.isFinite(n) && n > 0 && n < 100_000 ? n : 0; };
+  if (!billCode || !(kg > 0 && kg < 100_000)) throw new JtPushError("push de peso sem billCode ou peso");
+  return { billCode, weightGrams: Math.round(kg * 1000), lengthCm: cm(biz.length), widthCm: cm(biz.width), heightCm: cm(biz.height) };
 }

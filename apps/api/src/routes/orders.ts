@@ -142,7 +142,7 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
       const g = await granteeIn(c, req.userId!, pid);
       need(g, "orders.read_all", "orders.create", "orders.edit", "dashboard.own","reports.read","dashboard.full");
       const o = (await c.query(
-        `select o.id, o.created_by, o.total_cents as "totalCents", o.after_pay as "afterPay", o.released_at as "releasedAt", o.external_id as "externalId",o.scheduled_for::text as "scheduledFor",o.tags,
+        `select o.id, o.created_by, o.total_cents as "totalCents", o.after_pay as "afterPay", o.released_at as "releasedAt", o.external_id as "externalId",o.scheduled_for::text as "scheduledFor",o.tags,o.tracking_code as "trackingCode",
                 c.name as "customerName", c.phone, c.email, c.address, c.cpf_encrypted,
                 s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, s.paid_at as "paidAt", s.delivered_at as "deliveredAt"
            from orders o join order_status s on s.order_id = o.id left join customers c on c.id = o.customer_id where o.id = $1`, [req.params.id])).rows[0] as Record<string, any> | undefined;
@@ -154,7 +154,8 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
           and to_value in ('returned','discarded') order by id desc limit 1) e on true
         left join app_users u on u.id=e.actor_id where r.order_id=$1`,[req.params.id])).rows[0];
       const events = (await c.query(`select axis, from_value as "from", to_value as "to", occurred_at as "at" from order_events where order_id = $1 order by id`, [req.params.id])).rows;
-      return { ...rest, returnInfo:returned??null, ownAfterDelivery: created_by === req.userId && DELIVERED.includes(rest.shipping), phone: phone ? maskPhone(phone) : null, cpf: cpf_encrypted ? maskCpf(vault.decrypt(cpf_encrypted)) : null, events };
+      const weights = (await c.query(`select weight_grams as "weightGrams", length_cm as "lengthCm", width_cm as "widthCm", height_cm as "heightCm", received_at as "receivedAt" from shipment_weights where order_id = $1 order by received_at desc limit 20`, [req.params.id])).rows;
+      return { ...rest, weights, trackingCode: rest.trackingCode ?? null, returnInfo:returned??null, ownAfterDelivery: created_by === req.userId && DELIVERED.includes(rest.shipping), phone: phone ? maskPhone(phone) : null, cpf: cpf_encrypted ? maskCpf(vault.decrypt(cpf_encrypted)) : null, events };
     });
   });
 
@@ -178,6 +179,7 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
       need(await granteeIn(c, req.userId!, pid), "orders.edit");
       return ((await c.query("select app.release_order($1) as r", [req.params.id])).rows[0] as { r: unknown }).r;
     }).catch((e) => {
+      if ((e as { code?: string }).code === "PA001") return reply.code(409).send({ error: "awaiting_analysis" });
       if ((e as { code?: string }).code === "55000") return reply.code(409).send({ error: "insufficient_stock" });
       throw e;
     });
