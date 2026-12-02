@@ -29,18 +29,20 @@ export const posPagoV1: ActivityTemplate = {
   axes: {
     platform: {
       statuses: [
-        s("sem_status", "Sem Status", "initial"), s("em_analise", "Em Análise", "in_progress"),
-        s("criado", "Criado", "initial"), s("cobrado", "Cobrado", "in_progress"),
+        s("sem_status", "Sem Status", "initial"), s("em_analise", "Reportado", "initial"),
+        s("criado", "Autorizado", "in_progress"), s("cobrado", "Cobrado", "in_progress"),
         s("inadimplente", "Inadimplente", "failure"), s("concluido", "Concluído", "success"),
         s("frustrado", "Frustrado", "failure"), s("roubo", "Roubo", "failure"),
         s("cancelado", "Cancelado", "cancelled"), s("cancelado_sem_custo", "Cancelado sem Custo", "cancelled"),
         s("cancelado_com_custo", "Cancelado com Custo", "cancelled"), s("devolucao_concluida", "Devolução Concluída", "failure"),
       ],
       transitions: [
-        { from: "criado", to: "em_analise" }, { from: "em_analise", to: "cobrado" },
+        { from: "em_analise", to: "criado" },
         { from: "criado", to: "cobrado" }, { from: "cobrado", to: "concluido" },
         { from: "cobrado", to: "inadimplente" }, { from: "inadimplente", to: "concluido" },
         { from: "inadimplente", to: "frustrado" },
+        { from: "em_analise", to: "frustrado" }, { from: "criado", to: "frustrado" }, { from: "cobrado", to: "frustrado" },
+        { from: "frustrado", to: "devolucao_concluida" },
         { from: "criado", to: "cancelado_sem_custo" }, { from: "em_analise", to: "cancelado_sem_custo" },
         { from: "cobrado", to: "cancelado_com_custo" }, { from: "cobrado", to: "roubo" },
         { from: "cobrado", to: "devolucao_concluida" }, { from: "inadimplente", to: "devolucao_concluida" },
@@ -62,6 +64,7 @@ export const posPagoV1: ActivityTemplate = {
   },
   // Kanban derivado: o bucket é calculado a partir dos três eixos, nunca armazenado (proposta [PROP]).
   kanban: [
+    { key: "reportados", label: "Reportados (pré-análise)", match: ["platform:em_analise"] },
     { key: "agendados", label: "Agendados", match: ["shipping:sem_status"] },
     { key: "aguardando_pagamento", label: "Aguardando Pagamento", match: ["payment:pendente"] },
     { key: "enviados", label: "Enviados", match: ["shipping:enviado", "shipping:em_transito", "shipping:coletado"] },

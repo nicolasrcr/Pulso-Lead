@@ -1,6 +1,6 @@
 // Worker público de rastreio (white-label). Sem estado e sem PII: só consulta GET /v1/track/:code da API.
 // Variáveis: API_BASE (obrigatória), BRAND_NAME, BRAND_COLOR (hex). Não usa credenciais de nenhum tipo.
-import { darkColors, readableOn, tokens } from "@pulso/ui";
+import { darkColors, jtLogoDataUri, tokens } from "@pulso/ui";
 
 const LABELS = {
   aguardando_coleta: "Aguardando coleta", coletado: "Coletado", enviado: "Enviado", em_transito: "Em trânsito",
@@ -22,7 +22,7 @@ const shell = (brand, color, inner) => `<!doctype html><html lang="pt-BR"><head>
 body{font:16px/1.5 system-ui,sans-serif;margin:0;background:var(--background);color:var(--text)}main{max-width:560px;margin:0 auto;padding:24px 16px}
 header{border-top:6px solid ${color};background:var(--surface);padding:16px;border-radius:10px;font-weight:600}
 .now{margin:24px 0}h1{font-size:28px;line-height:1.2;margin:0 0 8px}h2{font-size:14px;color:var(--muted);margin:0 0 8px}p{margin:8px 0}
-.badge{display:inline-block;padding:2px 10px;border-radius:999px;background:${color};color:${readableOn(color)};font-size:13px}
+.carrier{display:flex;align-items:center;gap:10px;font-weight:600}
 ol{list-style:none;padding:0;margin:0}li{background:var(--surface);border-left:4px solid var(--border);padding:10px 14px;margin-bottom:8px;border-radius:6px}
 li.cur{border-left-color:${color};font-weight:600}small{color:var(--muted);font-weight:400}</style></head><body><main><header>${esc(brand)}</header>${inner}</main></body></html>`;
 
@@ -32,7 +32,7 @@ export function renderPage(d, { brand = "Rastreio", color } = {}) {
   const c = safeColor(color);
   const hist = [...(d.history ?? [])].sort((a, b) => new Date(b.at) - new Date(a.at));
   const items = hist.map((h, i) => `<li${i === 0 ? ' class="cur"' : ""}>${esc(statusLabel(h.status))}<br><small>${esc(fmt(h.at))}</small></li>`).join("");
-  const badge = d.carrier ? `<span class="badge">${esc(d.carrier)}</span>` : "";
+  const badge = d.carrier ? `<p class="carrier"><img src="${jtLogoDataUri}" alt="" width="40" height="40"><span>${esc(d.carrier)}</span></p>` : "";
   return shell(brand, c, `<section class="now"><h1>${esc(statusLabel(d.status))}</h1><p>Código <strong>${esc(d.trackingCode)}</strong></p>${badge}</section>
 <h2>Histórico</h2><ol>${items || "<li><small>Ainda sem movimentações.</small></li>"}</ol>`);
 }

@@ -30,7 +30,7 @@ Quatro atores: **produtor** (dono do projeto), **afiliados** (vendem), **atenden
 | D1 | Comissão do afiliado: **percentual ou valor fixo, configurável por plano** | [DEC] |
 | D2 | Comissão devida na **confirmação do pagamento**, com **estorno** se houver devolução depois | [DEC] |
 | D3 | Atribuição do afiliado por **parâmetro assinado** no link gerado | [DEC] |
-| D4 | Inadimplente após **prazo configurável por projeto, padrão 15 dias** da entrega | [DEC] |
+| D4 | Inadimplente após **prazo configurável por projeto, padrão 15 dias** da entrega. Substituída em 2026-12-02: sem Pago nem Parcial após o prazo vira Frustrado; todo pedido passa por pré-análise (Reportado) antes de autorizado | [DEC] |
 | D5 | Um **Administrador Global por organização** vê todos os projetos | premissa, reconfirmar |
 | D6 | Núcleo determinístico; **IA só nas bordas** (triagem, atendimento, resumos) | [PROP] |
 | D7 | Planejamento com Spec Kit; execução com Claude Code (ver seção 13) | [PROP] |

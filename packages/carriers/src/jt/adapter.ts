@@ -1,6 +1,7 @@
 import type { CarrierAdapter, CarrierEvent, Label, Quote, QuoteInput, Shipment, ShipmentInput } from "@pulso/domain";
 import { headerDigest, businessDigest, type JtCredentials } from "./digest";
-import { buildAddOrder, buildCancel, buildCheckFreight, buildGetOrders, buildPrintOrder, buildSubscribeTrace, buildTrace, decimalToCents, JtValidationError, type JtSender } from "./payload";
+import { jtErrorHint } from "./errors";
+import { buildAddOrder, buildDceApply, buildSubscribeWeight, type DceInput, buildCancel, buildCheckFreight, buildGetOrders, buildPrintOrder, buildSubscribeTrace, buildTrace, decimalToCents, JtValidationError, type JtSender } from "./payload";
 import { jtRawCode, normalizeJtEvent, parseJtTime } from "./events";
 
 export const JT_HOSTS = { homolog: "https://demoopenapi.jtjms-br.com", production: "https://openapi.jtjms-br.com" } as const;
@@ -14,6 +15,8 @@ export const JT_PATHS = {
   checkFreight: "/webopenplatformapi/api/spmComCost/getComCostAndTime",
   trackingQuery: "/webopenplatformapi/api/logistics/trace",
   subscribeTrace: "/webopenplatformapi/api/trace/subscribe",
+  subscribeWeight: "/webopenplatformapi/api/waybillWeight/subscribe",
+  dceApply: "/webopenplatformapi/api/dce/apply",
 };
 
 /** Status do pedido na J&T (`getOrders.orderStatus`). */
@@ -25,7 +28,12 @@ export interface JtResponse { status: number; json: unknown }
 export type JtTransport = (req: JtRequest) => Promise<JtResponse>;
 
 export class JtApiError extends Error {
-  constructor(public readonly code: string, message: string) { super(`J&T ${code}: ${message}`); }
+  readonly hint?: string;
+  constructor(public readonly code: string, message: string) {
+    const hint = jtErrorHint(code, message);
+    super(`J&T ${code}: ${message}${hint ? `. ${hint}` : ""}`);
+    this.hint = hint;
+  }
 }
 
 export interface JtAdapterOptions {
@@ -93,12 +101,13 @@ export class JtAdapter implements CarrierAdapter {
 
   async quote(i: QuoteInput): Promise<Quote> {
     const j = await this.call(this.o.paths?.checkFreight ?? JT_PATHS.checkFreight, buildCheckFreight(this.o.credentials, {
-      originZip: i.origin.zip, destinationZip: i.destination.zip, weightGrams: i.parcel.weightGrams,
+      originZip: i.origin.zip, destinationZip: i.destination.zip, weightGrams: i.parcel.weightGrams, insuredCents: i.insuredCents,
     }));
     const d = (j.data ?? {}) as Obj;
     const etaDays = Number(d.aging);
     if (d.cost === undefined || !Number.isFinite(etaDays)) throw new JtApiError("resposta_invalida", "cotação sem cost/aging");
-    return { carrierKey: this.key, priceCents: decimalToCents(d.cost), etaDays };
+    const insurance = d.riskPremiumFee === undefined || d.riskPremiumFee === null || d.riskPremiumFee === "" ? undefined : decimalToCents(d.riskPremiumFee);
+    return { carrierKey: this.key, priceCents: decimalToCents(d.cost), etaDays, ...(insurance ? { insuranceCents: insurance } : {}) };
   }
 
   async createShipment(i: ShipmentInput): Promise<Shipment> {
@@ -182,6 +191,24 @@ export class JtAdapter implements CarrierAdapter {
       ok.push(...((j.data?.successWaybillCodes ?? []) as string[]));
     }
     return ok;
+  }
+
+  /** waybillWeight/subscribe: passa a receber o peso aferido desses waybills. Devolve os aceitos. */
+  async subscribeWeight(trackingCodes: string[]): Promise<string[]> {
+    const ok: string[] = [];
+    for (let k = 0; k < trackingCodes.length; k += 30) {
+      const j = await this.call(this.o.paths?.subscribeWeight ?? JT_PATHS.subscribeWeight, buildSubscribeWeight(trackingCodes.slice(k, k + 30)));
+      ok.push(...((j.data?.successWaybillCodes ?? j.successWaybillCodes ?? []) as string[]));
+    }
+    return ok;
+  }
+
+  /** dce/apply: emite a DC-e pela J&T. Sem retry: emissão de documento fiscal não é comprovadamente idempotente. */
+  async applyDce(i: DceInput): Promise<{ accessKey: string; recordedAt: string }> {
+    const j = await this.call(this.o.paths?.dceApply ?? JT_PATHS.dceApply, buildDceApply(this.o.credentials, this.o.sender, i));
+    const key = String(j.data?.dceId ?? "");
+    if (!/^\d{44}$/.test(key)) throw new JtApiError("dce_recusada", String(j.data?.failReason ?? "resposta sem chave da DC-e"));
+    return { accessKey: key, recordedAt: String(j.data?.recordTime ?? "") };
   }
 
   normalizeEvent(raw: { code: string; occurredAt: Date; trackingCode: string }): CarrierEvent { return normalizeJtEvent(raw); }

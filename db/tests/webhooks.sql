@@ -64,6 +64,7 @@ do $$ declare o uuid; begin
   assert (select count(*) from webhook_deliveries where event = 'SHIPPING_UPDATE') = 1, 'SHIPPING_UPDATE';
   assert not app.transition_order(o,'shipping','sem_status','enviado',now(),null), 'CAS falha';
   assert (select count(*) from webhook_deliveries where event = 'SHIPPING_UPDATE') = 1, 'transição recusada não enfileira';
+  perform app.transition_order(o,'platform','em_analise','criado',now(),null);
   perform app.transition_order(o,'platform','criado','cobrado',now(),null);
   assert (select count(*) from webhook_deliveries where event in ('CHARGE_UPDATED','SHIPPING_UPDATE')) = 3, 'eixo plataforma não gera evento de saída';
 end $$;

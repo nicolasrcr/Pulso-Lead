@@ -8,6 +8,8 @@ export interface JtSender {
 export class JtValidationError extends Error {}
 
 const digits = (s: string) => s.replace(/\D/g, "");
+/** Corta no limite de caracteres da documentação J&T (o pedido é recusado se estourar). */
+const clip = (s: string, max: number) => Array.from(s.trim()).slice(0, max).join("").trim();
 /** Reais inteiros como string, sem decimais (regra validada na homologação J&T). */
 const reais = (cents: number) => String(Math.round(cents / 100));
 
@@ -21,10 +23,35 @@ function party(name: string, company: string | undefined, o: {
   const tax = digits(o.taxNumber);
   if (tax.length !== 11 && tax.length !== 14) throw new JtValidationError("documento (CPF/CNPJ) inválido");
   return {
-    name, ...(company ? { company } : {}), postCode, taxNumber: tax, mobile: phone, phone,
-    prov: o.prov, city: o.city, area: o.area, street: o.street, streetNumber: o.streetNumber,
-    address: o.complement || "SEM COMPLEMENTO", areaCode: phone.slice(0, 2), ieNumber: "ISENTO",
+    name: clip(name, 32), ...(company ? { company: clip(company, 100) } : {}), postCode, taxNumber: tax, mobile: phone, phone,
+    prov: o.prov, city: clip(o.city, 32), area: clip(o.area, 32), street: clip(o.street, 100), streetNumber: clip(o.streetNumber, 32),
+    address: clip(o.complement || "SEM COMPLEMENTO", 150), areaCode: phone.slice(0, 2), ieNumber: "ISENTO",
   };
+}
+
+const key44 = (v: string | undefined, what: string) => {
+  if (!/^\d{44}$/.test(v ?? "")) throw new JtValidationError(`chave ${what} precisa ter exatamente 44 dígitos`);
+  return v as string;
+};
+const required = (v: string | undefined, what: string) => {
+  if (!v?.trim()) throw new JtValidationError(`${what} obrigatório`);
+  return v;
+};
+
+/** Campos do documento fiscal conforme o tipo: docType 0 (NF-e e CT-e), 1 (declaração de conteúdo), 20 (DC-e). */
+function documentFields(inv: NonNullable<ShipmentInput["invoice"]>, money: string): Record<string, string | number> & { docType: number; invoiceAccessKey?: string; invoiceMoney: string } {
+  const type = inv.type ?? "nfe";
+  const base = { invoiceMoney: money, invoiceIssueDate: required(inv.issuedAt, "data de emissão") };
+  if (type === "dc") return { ...base, docType: 1, invoiceNumber: required(inv.number, "número da declaração") };
+  if (type === "dce") return { ...base, docType: 20, invoiceAccessKey: key44(inv.accessKey, "da DC-e"), ...(inv.number ? { invoiceNumber: inv.number, invoiceSerialNumber: inv.series } : {}) };
+  const nfe = {
+    ...base, docType: 0, invoiceType: "NFe", invoiceNumber: required(inv.number, "número da nota"), invoiceSerialNumber: required(inv.series, "série da nota"),
+    taxCode: digits(required(inv.issuerTaxId, "CNPJ do emitente")), invoiceAccessKey: key44(inv.accessKey, "da NF-e"),
+  };
+  if (type === "nfe") return nfe;
+  if (type !== "cte") throw new JtValidationError("tipo de documento não suportado");
+  const cteKey = key44(inv.cteKey, "do CT-e");
+  return { ...nfe, invoiceType: "CT-e", documentCteKey: cteKey, cteKey };
 }
 
 export function buildAddOrder(cred: JtCredentials, s: JtSender, i: ShipmentInput, txlogisticId: string) {
@@ -33,7 +60,7 @@ export function buildAddOrder(cred: JtCredentials, s: JtSender, i: ShipmentInput
   if (!i.recipientPhone) throw new JtValidationError("telefone do destinatário obrigatório");
   if (!i.items?.length || i.totalCents === undefined) throw new JtValidationError("itens e total obrigatórios");
   if (!i.invoice) throw new JtValidationError("nota fiscal obrigatória para etiqueta J&T");
-  if (!/^\d{44}$/.test(i.invoice.accessKey)) throw new JtValidationError("chave da NF-e precisa ter exatamente 44 dígitos");
+  const doc = documentFields(i.invoice, reais(i.totalCents));
   const kg = i.parcel.weightGrams / 1000;
   if (kg < 0.01 || kg > 30) throw new JtValidationError("peso fora do intervalo 0,01–30 kg");
 
@@ -49,20 +76,18 @@ export function buildAddOrder(cred: JtCredentials, s: JtSender, i: ShipmentInput
     sender, receiver, translate: { ...sender },
     goodsType: "bm000006",
     length: Math.round(i.parcel.lengthCm), width: Math.round(i.parcel.widthCm), height: Math.round(i.parcel.heightCm),
-    weight: String(kg), totalQuantity: i.items.reduce((t, x) => t + x.quantity, 0),
-    itemsValue: total, priceCurrency: "BRL", remark: `Pedido ${i.orderId}`,
+    weight: String(Math.round(i.parcel.weightGrams / 10) / 100 /* a J&T lê só 2 casas */), totalQuantity: i.items.reduce((t, x) => t + x.quantity, 0),
+    itemsValue: total, priceCurrency: "BRL", remark: clip(`Pedido ${i.orderId}`, 200),
     items: i.items.map((x) => ({
-      itemType: "bm000006", itemName: x.name, number: String(x.quantity), itemValue: reais(x.unitCents),
-      priceCurrency: "BRL", desc: x.name, itemNcm: x.ncm ?? "00000000",
+      itemType: "bm000006", itemName: clip(x.name, 30), number: String(x.quantity), itemValue: reais(x.unitCents),
+      priceCurrency: "BRL", desc: clip(x.name, 100), itemNcm: x.ncm ?? "00000000",
     })),
-    docType: 0, invoiceType: "NFe", invoiceNumber: i.invoice.number, invoiceSerialNumber: i.invoice.series,
-    invoiceMoney: total, taxCode: digits(i.invoice.issuerTaxId), invoiceAccessKey: i.invoice.accessKey,
-    invoiceIssueDate: i.invoice.issuedAt,
+    ...doc,
   };
 }
 
 export function buildCancel(cred: JtCredentials, txlogisticId: string, reason: string) {
-  return { customerCode: cred.customerCode, digest: businessDigest(cred), txlogisticId, reason, orderType: "2" };
+  return { customerCode: cred.customerCode, digest: businessDigest(cred), txlogisticId, reason: clip(reason, 50), orderType: "2" };
 }
 
 /** "18.90" / "18,9" / "0" → centavos inteiros, sem passar por float. Valor inválido lança. */
@@ -113,4 +138,33 @@ export const JT_TRACE_NODES = "1&2&3&4&5&10&11&12&13&16";
 export function buildSubscribeTrace(apiAccount: string, billCodes: string[]) {
   if (!billCodes.length || billCodes.length > 1000) throw new JtValidationError("assinatura de rastreio aceita de 1 a 1000 waybills");
   return { id: apiAccount, list: billCodes.map((waybillCode) => ({ traceNode: JT_TRACE_NODES, waybillCode })) };
+}
+
+/** waybillWeight/subscribe: pede o push de peso e medidas aferidos (máx. 30 waybills por chamada). */
+export function buildSubscribeWeight(billCodes: string[]) {
+  if (!billCodes.length || billCodes.length > 30) throw new JtValidationError("assinatura de peso aceita de 1 a 30 waybills");
+  return { waybillCodes: billCodes };
+}
+
+export interface DceInput { recipientName: string; recipientDocument: string; destination: ShipmentInput["destination"]; items: NonNullable<ShipmentInput["items"]> }
+/** dce/apply: a J&T emite a DC-e e devolve a chave de acesso (`dceId`). Valores com 2 casas decimais. */
+export function buildDceApply(cred: JtCredentials, s: JtSender, i: DceInput) {
+  if (!i.items.length) throw new JtValidationError("itens obrigatórios para a DC-e");
+  const person = (name: string, taxNumber: string, o: { postCode: string; prov: string; city: string; area: string; street: string; streetNumber: string; complement?: string }) => {
+    const postCode = digits(o.postCode), tax = digits(taxNumber);
+    if (postCode.length !== 8) throw new JtValidationError(`CEP inválido: precisa de 8 dígitos (${o.postCode})`);
+    if (tax.length !== 11 && tax.length !== 14) throw new JtValidationError("documento (CPF/CNPJ) inválido");
+    return { name: clip(name, 32), taxNumber: tax, postCode, prov: o.prov, city: clip(o.city, 60), area: clip(o.area, 60),
+      street: clip(o.street, 60), streetNumber: clip(o.streetNumber, 32), address: clip(o.complement || "SEM COMPLEMENTO", 60) };
+  };
+  const d = i.destination;
+  return {
+    customerCode: cred.customerCode, digest: businessDigest(cred),
+    sender: person(s.name, s.taxNumber, s),
+    receiver: person(i.recipientName, i.recipientDocument, { postCode: d.zip, prov: d.uf, city: d.city ?? "", area: d.district ?? "", street: d.street ?? "", streetNumber: d.number ?? "S/N", complement: d.complement }),
+    items: i.items.map((x) => {
+      if (!/^\d{8}$/.test(x.ncm ?? "")) throw new JtValidationError(`NCM de 8 dígitos obrigatório na DC-e (${x.name})`);
+      return { itemName: clip(x.name, 30), number: x.quantity, itemValue: centsToDecimal(x.unitCents), itemNcm: x.ncm as string };
+    }),
+  };
 }

@@ -8,6 +8,7 @@ describe("página pública de rastreio", () => {
   it("mostra selo da transportadora, status legível e histórico em ordem", () => {
     const h = renderPage(data, { brand: "Loja Exemplo", color: "#1a73e8" });
     expect(h).toContain("Enviado via J&amp;T Express");
+    expect(h).toContain('<img src="data:image/svg+xml');
     expect(h).toContain("Em trânsito");
     const lista = h.slice(h.indexOf("<ol>"));
     expect(lista.indexOf("Em trânsito")).toBeLessThan(lista.indexOf("Coletado"));

@@ -2,10 +2,12 @@ import type { ShippingStatus } from "./shipping-state";
 
 export interface Address { zip: string; uf: string; city?: string; street?: string; number?: string; district?: string; complement?: string }
 export interface Parcel { weightGrams: number; lengthCm: number; widthCm: number; heightCm: number }
-export interface QuoteInput { origin: Address; destination: Address; parcel: Parcel }
-export interface Quote { carrierKey: string; priceCents: number; etaDays: number }
+export interface QuoteInput { origin: Address; destination: Address; parcel: Parcel; insuredCents?: number }
+export interface Quote { carrierKey: string; priceCents: number; etaDays: number; insuranceCents?: number }
 export interface ShipmentItem { name: string; quantity: number; unitCents: number; ncm?: string }
-export interface ShipmentInvoice { number: string; series: string; accessKey: string; issuedAt: string; issuerTaxId: string }
+/** Documento fiscal do envio: NF-e (padrão), declaração de conteúdo, DC-e ou CT-e (subcontratação/redespacho). */
+export type ShipmentDocType = "nfe" | "dc" | "dce" | "cte";
+export interface ShipmentInvoice { type?: ShipmentDocType; number: string; series: string; accessKey: string; issuedAt: string; issuerTaxId: string; cteKey?: string }
 export interface ShipmentInput {
   orderId: string; destination: Address; parcel: Parcel; recipientName: string;
   /** Exigidos por transportadoras que emitem etiqueta com NF (J&T). Opcionais para o contrato mínimo. */
