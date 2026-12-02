@@ -24,11 +24,11 @@ run("API — Fase 3: conectores de venda, transportadora J&T (mock), rastreio", 
   let boss: H, op: H, boss2: H;
   let plan: string, aff: string;
   let scans: { scanType: string; scanTime: string }[] = [];
-  let jtCalls: string[] = [];
+  let jtCalls: string[] = [], jtBodies: string[] = [];
   // Horário de Brasília (-03:00), "YYYY-MM-DD HH:MM:SS", h horas à frente de agora (eventos reais sempre vêm após a etiqueta).
   const at = (h: number) => new Date(Date.now() + h * 3_600_000 - 3 * 3_600_000).toISOString().slice(0, 19).replace("T", " ");
   const transport: JtTransport = async (req) => {
-    jtCalls.push(req.url);
+    jtCalls.push(req.url); jtBodies.push(req.body);
     if (req.url.endsWith("/addOrder")) return { status: 200, json: { code: "1", data: { orderList: [{ billCode: `JTB${Date.now()}${n++}` }] } } };
     if (req.url.endsWith("/logistics/trace")) return { status: 200, json: { code: "1", data: [{ details: scans }] } };
     return { status: 200, json: { code: "1" } };
@@ -185,9 +185,10 @@ run("API — Fase 3: conectores de venda, transportadora J&T (mock), rastreio", 
       await syncTrackingAll(pool, deps);
       const s = await status(orderId);
       expect(s.shipping_status).toBe("entregue");
-      jtCalls = [];
-      await syncTrackingAll(pool, deps); // terminal: não consulta mais
-      expect(jtCalls).toEqual([]);
+      jtCalls = []; jtBodies = [];
+      await syncTrackingAll(pool, deps); // terminal: não consulta mais (o job é global: outros arquivos de teste podem ter pedidos em andamento)
+      const code = (await admin.query("select tracking_code from orders where id = $1", [orderId])).rows[0].tracking_code as string;
+      expect(jtBodies.filter((b) => b.includes(code))).toEqual([]);
     });
     it("falha da transportadora no job registra erro no pedido e segue (não derruba o lote)", async () => {
       const o = await mkOrder();
@@ -196,6 +197,30 @@ run("API — Fase 3: conectores de venda, transportadora J&T (mock), rastreio", 
       const r = await syncTrackingAll(pool, { systemUserId: sys, carriers: makeCarrierFactory(box, { labelBaseUrl: "https://x.test", transport: failing }), minIntervalSec: 0 });
       expect(r.errors).toBeGreaterThanOrEqual(1);
       expect((await admin.query("select tracking_sync_error from orders where id = $1", [o])).rows[0].tracking_sync_error).toMatch(/999/);
+    });
+    it("rastreio roda em paralelo (até `concurrency`) e a falha de um pedido não afeta os outros", async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < 6; i++) { const o = await mkOrder(); await post(boss, `/v1/orders/${o}/shipment`, body); ids.push(o); }
+      const codes = Object.fromEntries((await admin.query("select id, tracking_code from orders where id = any($1::uuid[])", [ids])).rows.map((r) => [r.id, r.tracking_code as string]));
+      const bad = ids[2]!;
+      let running = 0, peak = 0;
+      const slow: JtTransport = async (req) => {
+        if (!req.url.endsWith("/logistics/trace")) return transport(req);
+        running++; peak = Math.max(peak, running);
+        try {
+          await new Promise((r) => setTimeout(r, 40));
+          if (new URLSearchParams(req.body).get("bizContent")!.includes(codes[bad]!)) throw new Error("J&T fora do ar");
+          return { status: 200, json: { code: "1", data: [{ details: [] }] } };
+        } finally { running--; }
+      };
+      const r = await syncTrackingAll(pool, { systemUserId: sys, carriers: makeCarrierFactory(box, { labelBaseUrl: "https://x.test", transport: slow }), minIntervalSec: 0, concurrency: 3 });
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThanOrEqual(3);
+      expect(r.errors).toBeGreaterThanOrEqual(1);
+      const rows = (await admin.query("select id, tracking_sync_error, tracking_polled_at from orders where id = any($1::uuid[])", [ids])).rows;
+      const by = Object.fromEntries(rows.map((x) => [x.id, x]));
+      expect(by[bad].tracking_sync_error).toMatch(/fora do ar/);
+      for (const id of ids.filter((x) => x !== bad)) { expect(by[id].tracking_sync_error).toBeNull(); expect(by[id].tracking_polled_at).not.toBeNull(); }
     });
     it("pathTo cobre saltos de scan e recusa o impossível", () => {
       expect(pathTo("aguardando_coleta", "em_transito")).toEqual(["coletado", "em_transito"]);

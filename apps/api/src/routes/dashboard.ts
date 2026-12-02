@@ -2,7 +2,7 @@ import type { FastifyInstance, preHandlerAsyncHookHandler } from "fastify";
 import type pg from "pg";
 import { can, isStale, summarize, toCsv, type DashRow } from "@pulso/domain";
 import { tx } from "../db.ts";
-import { granteeIn, HttpError } from "../authz.ts";
+import { granteesIn, HttpError } from "../authz.ts";
 import type { Queryable } from "../tenant.ts";
 
 const STALE_MINUTES = 60;
@@ -30,8 +30,8 @@ function range(q: { from?: string; to?: string }): { from: string; to: string } 
 async function allowedProjects(c: Queryable, userId: string, projectId?: string) {
   const visible = (await c.query("select id, name from projects order by name")).rows as { id: string; name: string }[];
   const picked = projectId ? visible.filter((p) => p.id === projectId) : visible;
-  const ok: { id: string; name: string }[] = [];
-  for (const p of picked) if (can(await granteeIn(c, userId, p.id), "dashboard.full")) ok.push(p);
+  const grantees = await granteesIn(c, userId, picked.map((p) => p.id));
+  const ok = picked.filter((p) => { const g = grantees.get(p.id); return !!g && can(g, "dashboard.full"); });
   if (ok.length === 0) throw new HttpError(403, "forbidden");
   return ok;
 }

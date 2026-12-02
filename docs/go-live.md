@@ -7,10 +7,10 @@ Legenda: ✅ pronto e testado · 🟡 pronto contra contrato/mock, **falta crede
 - ✅ Pedido com 3 eixos, kanban derivado, volume/alertas 80/100, estoque (baixa única), devoluções, comissão (ledger imutável)
 - ✅ Dashboard agregado, CSV, webhooks de saída assinados, link de afiliado assinado, importação CSV idempotente
 - ✅ Back-office, suspensão somente leitura, exportação, descarte seguro, auditoria
-- 🟡 **J&T**: adapter, assinatura e payload seguem as regras validadas em homologação (03/08/2026); `addOrder` confirmado. Falta: credenciais do cliente, conferir paths de `cancelOrder`/`checkFreight`/`trackingQuery` e o mapa de códigos de scan com a conta real
+- 🟡 **J&T**: adapter, assinatura e payload seguem as regras validadas em homologação (03/08/2026); `addOrder` confirmado. APIs implementadas conforme a doc oficial BR: `addOrder`, `cancelOrder`, `getOrders`, `checkFreight` (`/webopenplatformapi/api/spmComCost/getComCostAndTime`), `trackingQuery` (`/api/logistics/trace`), `waybill`/`printOrder` (etiqueta PDF), assinatura de rastreio (`/api/trace/subscribe`) e receptores de push `orderStatus` e trajetória (`POST /v1/hooks/carriers/:accountId/{trajectory,status}`, assinatura verificada por digest). Falta: credenciais do cliente e validar em produção `printOrder`/`getOrders` e o mapa `scanType` do push de status (conservador, só coleta/cancelamento). Pushes de transportadora não passam por `webhook_events_raw` (o CHECK de provider cobre só vendas); a idempotência vem de `applyCarrierEvents`
 - 🟡 **PayT / Braip / B4You / Get Envios**: ingestão idempotente pronta; mapeadores de campo **provisórios** — ajustar com o payload real de cada plataforma (`apps/api/src/sales/mappers.ts`, 1 tabela)
 - ⬜ Cobrança Pix/boleto/cartão (`PaymentProvider`) — o MVP opera pós-pago (pagamento na entrega); depende de provedor
-- ⬜ Download do PDF da etiqueta: `labelUrl` é montada a partir de `LABEL_BASE_URL`, mas o endpoint que busca o PDF na J&T (`waybill`, só funciona em produção) **não foi implementado**
+- 🟡 Etiqueta PDF: `GET /v1/labels/:code` busca o PDF na J&T (`printOrder`, só funciona em produção) e responde `application/pdf` sem cache; falta validar com conta real
 - ⬜ Upload de comprovante (≤ 5 MB): precisa de storage (R2/S3)
 - ⬜ Recuperação de senha: precisa de e-mail transacional
 - ✅ Telas (fase 8): login/cadastro, painel, pedidos (detalhe, transições, devolução, CPF auditado, etiqueta/rastreio), catálogo (regra de comissão, BOM), estoque (extrato), afiliados/comissões, vendas externas, transportadora, webhooks, equipe, importação, exportação e back-office. Cobertas por testes SSR de renderização; **sem teste E2E em navegador** — fazer um passe manual contra a API de homologação antes do go-live
@@ -31,7 +31,7 @@ Legenda: ✅ pronto e testado · 🟡 pronto contra contrato/mock, **falta crede
 
 ## Atualização V2
 
-Aplique as migrations 0013 a 0015 antes de iniciar a API atualizada. O cadastro manual usa uma chave UUID por intenção. Os vínculos antigos continuam com as permissões anteriores. Uma nova versão de perfil é aplicada individualmente em Equipe.
+Aplique as migrations 0013 a 0019 antes de iniciar a API atualizada. O cadastro manual usa uma chave UUID por intenção. Os vínculos antigos continuam com as permissões anteriores. Uma nova versão de perfil é aplicada individualmente em Equipe.
 
 Para homologar a interface por projeto, escolha Quadro Kanban em Equipe → Visualização inicial de pedidos neste projeto. Projetos legados abrem na tabela até a ativação. Novos projetos que usam a configuração padrão abrem no quadro. A alternância manual continua disponível. A reversão de aplicação pode manter as migrations aditivas.
 
