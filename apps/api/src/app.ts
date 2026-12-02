@@ -8,6 +8,7 @@ import { tx, UUID_RE, httpFromPg } from "./db.ts";
 import { HttpError } from "./authz.ts";
 import { registerAuthRoutes } from "./routes/auth.ts";
 import { registerProjectRoutes } from "./routes/projects.ts";
+import { registerProfiles } from "./routes/profiles.ts";
 import { registerMembershipRoutes } from "./routes/memberships.ts";
 import { registerCatalogRoutes } from "./routes/catalog.ts";
 import { registerCommissionRoutes } from "./routes/commission.ts";
@@ -30,7 +31,7 @@ declare module "fastify" {
   interface FastifyRequest { userId?: string; projectId?: string }
 }
 
-export interface AppDeps { pool?: pg.Pool; cpfKey?: string; rateLimit?: { authPerMin: number; publicPerMin: number }; systemUserId?: string; carriers?: CarrierFactory; labelBaseUrl?: string; reporter?: ErrorReporter; corsOrigins?: string[] }
+export interface AppDeps { pool?: pg.Pool; cpfKey?: string; rateLimit?: { authPerMin: number; publicPerMin: number }; systemUserId?: string; carriers?: CarrierFactory; labelBaseUrl?: string; reporter?: ErrorReporter; approvedProviders?:string[]; corsOrigins?: string[] }
 
 export function buildApp(deps: AppDeps = {}): FastifyInstance {
   const app = Fastify({ logger: false, maxParamLength: 256, genReqId: () => newRequestId() });
@@ -38,7 +39,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   // Cabeçalhos de segurança em toda resposta (API JSON/CSV: sem HTML servido, CSP restritiva não atrapalha).
   void app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } }, crossOriginResourcePolicy: { policy: "same-site" } });
   // CORS só para as origens configuradas (CORS_ORIGINS); sem lista, só mesma origem (proxy do front).
-  if (deps.corsOrigins?.length) void app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type", "x-project-id"], maxAge: 600 });
+  if (deps.corsOrigins?.length) void app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type", "x-project-id","idempotency-key"], maxAge: 600 });
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof HttpError) return reply.code(err.status).send({ error: err.error });
@@ -94,6 +95,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     registerAuthRoutes(app, pool, authenticate);
     registerProjectRoutes(app, pool, authenticate);
     registerMembershipRoutes(app, pool, authenticate);
+    registerProfiles(app,pool,authenticate);
     registerCatalogRoutes(app, pool, authenticate);
     registerCommissionRoutes(app, pool, authenticate);
     registerDashboardRoutes(app, pool, authenticate);
@@ -104,7 +106,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     const carriers = deps.carriers ?? makeCarrierFactory(integrationBox, { labelBaseUrl: deps.labelBaseUrl ?? "https://labels.invalid/l" });
     registerBackofficeRoutes(app, pool, authenticate);
     registerExportRoutes(app, pool, authenticate);
-    registerConnectorRoutes(app, pool, authenticate, { box: integrationBox, vault, carriers, systemUserId: deps.systemUserId });
+    registerConnectorRoutes(app, pool, authenticate, { box: integrationBox, vault, carriers, approvedProviders:deps.approvedProviders, systemUserId: deps.systemUserId });
     registerOrderRoutes(app, pool, authenticate, makeCpfVault(deps.cpfKey ?? ""));
   }
   return app;

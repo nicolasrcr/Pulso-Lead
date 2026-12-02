@@ -28,3 +28,13 @@ Legenda: ✅ pronto e testado · 🟡 pronto contra contrato/mock, **falta crede
 4. Conferir dashboards e comissão com 10 pedidos reais.
 5. Definir `SYSTEM_USER_ID`, `CPF_KEY` (backup em cofre) e alertas em `/ready`.
 6. Assinatura do cliente: `POST /v1/backoffice/organizations/:id/subscription` → `status ativo` (registra o go-live).
+
+## Atualização V2
+
+Aplique as migrations 0013 a 0015 antes de iniciar a API atualizada. O cadastro manual usa uma chave UUID por intenção. Os vínculos antigos continuam com as permissões anteriores. Uma nova versão de perfil é aplicada individualmente em Equipe.
+
+Para homologar a interface por projeto, escolha Quadro Kanban em Equipe → Visualização inicial de pedidos neste projeto. Projetos legados abrem na tabela até a ativação. Novos projetos que usam a configuração padrão abrem no quadro. A alternância manual continua disponível. A reversão de aplicação pode manter as migrations aditivas.
+
+Em produção (`NODE_ENV=production`), configure `APPROVED_SALES_PROVIDERS` com os identificadores dos provedores já homologados antes de trocar a versão. Uma lista vazia suspende a criação de conectores, ingestão e reprocessamento de vendas. As contas J&T têm configuração independente.
+
+O ranking de criador usa `orders.created_by`, inclusive para importações e pedidos criados por contas técnicas. A amostra logística inclui pedidos criados no período com primeiro evento de trânsito anterior ou igual à entrega. O quadro permite múltiplas colunas por pedido. A contagem única aparece no topo.

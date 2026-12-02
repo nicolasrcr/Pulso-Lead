@@ -1,5 +1,6 @@
 import type { FastifyInstance, preHandlerAsyncHookHandler } from "fastify";
 import type pg from "pg";
+import { can } from "@pulso/domain";
 import { tx, UUID_RE } from "../db.ts";
 import { granteeIn, need, HttpError } from "../authz.ts";
 
@@ -25,8 +26,9 @@ export function registerCatalogRoutes(app: FastifyInstance, pool: pg.Pool, authe
     return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
       const g = await granteeIn(c, req.userId!, pid);
       need(g, "products.manage", "orders.create", "orders.edit", "orders.read_all", "dashboard.full");
-      const products = (await c.query(`select id, name, sku, private, active from products order by name`)).rows;
-      const plans = (await c.query(`select id, product_id as "productId", name, price_cents as "priceCents", commission_rule as "commissionRule", bom, active from product_plans order by name`)).rows;
+      const showPrivate = can(g,"products.private.read") || can(g,"products.manage");
+      const products = (await c.query(`select id, name, sku, private, active from products where not private or $1 order by name`,[showPrivate])).rows;
+      const plans = (await c.query(`select id, product_id as "productId", name, price_cents as "priceCents", commission_rule as "commissionRule", bom, active from product_plans where product_id in (select id from products where not private or $1) order by name`,[showPrivate])).rows;
       return { products, plans };
     });
   });

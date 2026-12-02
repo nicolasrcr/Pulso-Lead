@@ -25,8 +25,9 @@ export function Vendas({ api, projectId }: PageProps) {
         ]} />
         <form onSubmit={(e) => { e.preventDefault(); a1.run(async () => { const r = await api.createConnector(provider); setSecret({ path: r.path, secret: r.secret }); con.reload(); }); }} style={{ display: "flex", gap: "var(--space-3)", alignItems: "end", marginTop: "var(--space-3)" }}>
           <Field label="Plataforma"><Select value={provider} onChange={(e) => setProvider(e.target.value)}>{PROVIDERS.map((p) => <option key={p}>{p}</option>)}</Select></Field>
-          <Button type="submit" disabled={a1.busy}>Criar conector</Button>
+          <Button type="submit" disabled={a1.busy || (con.data?.approvedProviders!==undefined && !con.data.approvedProviders.includes(provider))}>Criar conector</Button>
         </form>
+        {con.data?.approvedProviders && !con.data.approvedProviders.includes(provider) && <Notice>Este provedor aguarda homologação.</Notice>}
         <ActionMsg msg={a1.msg} />
         {secret && <><p>URL do webhook (cole na plataforma): <code style={{ wordBreak: "break-all" }}>{`${location.origin}${secret.path}`}</code></p>
           <SecretOnce label="Segredo do conector" value={secret.secret} onClose={() => setSecret(null)} /></>}

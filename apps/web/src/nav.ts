@@ -1,11 +1,12 @@
-export type PageKey = "painel" | "pedidos" | "catalogo" | "estoque" | "afiliados" | "integracoes" | "transportadora" | "webhooks" | "equipe" | "importar" | "exportar" | "backoffice";
+export type PageKey = "devolucoes" | "painel" | "pedidos" | "catalogo" | "estoque" | "afiliados" | "integracoes" | "transportadora" | "webhooks" | "equipe" | "importar" | "exportar" | "backoffice";
 export interface PageDef { key: PageKey; label: string }
 interface Rule extends PageDef { anyOf?: string[]; needsProject: boolean; platformOnly?: boolean }
 
 // Espelha as capabilities exigidas pela API (a API é quem decide; o menu só evita telas que dariam 403).
 const RULES: Rule[] = [
   { key: "painel", label: "Painel", needsProject: true },
-  { key: "pedidos", label: "Pedidos", anyOf: ["orders.read_all", "orders.create", "orders.edit", "dashboard.own"], needsProject: true },
+  { key: "pedidos", label: "Pedidos", anyOf: ["orders.read_all", "orders.create", "orders.edit", "dashboard.own","dashboard.full","reports.read"], needsProject: true },
+  {key:"devolucoes",label:"Devoluções",anyOf:["orders.read_all","orders.edit","reports.read"],needsProject:true},
   { key: "catalogo", label: "Catálogo", anyOf: ["products.manage"], needsProject: true },
   { key: "estoque", label: "Estoque", anyOf: ["products.manage", "orders.edit", "orders.read_all", "dashboard.full"], needsProject: true },
   { key: "afiliados", label: "Afiliados e comissões", anyOf: ["users.manage", "reports.read", "orders.read_all"], needsProject: true },

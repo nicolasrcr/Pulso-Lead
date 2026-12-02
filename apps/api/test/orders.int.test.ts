@@ -174,4 +174,71 @@ run("API — catálogo, estoque e pedidos (Postgres real, papel app_user)", () =
     const vb = (await get(opB, "/v1/volume")).json();
     expect([vb.used, vb.cap]).toEqual([0, 0]); // vê só a própria organização, nunca o contador da A
   });
+  it("V2: criação idempotente, data civil e busca com contagem no escopo", async () => {
+    const ref = uniq("v2"),
+      h = { ...boss, headers: { ...boss.headers, "idempotency-key": crypto.randomUUID() } };
+    const payload = { planId: planA1, totalCents: 0, externalId: ref, scheduledFor: "2028-02-29", customer: { name: "V2" } };
+    const pair = await Promise.all([post(h, "/v1/orders", payload), post(h, "/v1/orders", payload)]);
+    expect(pair.map((r) => r.statusCode)).toEqual([201, 201]);
+    expect(pair[0].json().id).toBe(pair[1].json().id);
+    expect((await post(h, "/v1/orders", { ...payload, totalCents: 1 })).statusCode).toBe(409);
+    expect((await post(h, "/v1/orders", { ...payload, scheduledFor: "2027-02-29" })).statusCode).toBe(400);
+    const filter = { search: ref, planId: planA1 };
+    const rows = await post(boss, "/v1/orders/search", filter);
+    expect(rows.json().orders).toMatchObject([{ id: pair[0].json().id, totalCents: 0 }]);
+    expect((await post(boss, "/v1/kanban/search", filter)).json().total).toBe(1);
+    expect((await post(op1, "/v1/kanban/search", filter)).json().total).toBe(0);
+    expect((await post(boss, "/v1/export/orders.csv", filter)).body).toContain(ref);
+    const summary = await get(boss, "/v1/reports/summary?planId=" + planA1);
+    expect(summary.statusCode).toBe(200);
+    expect(summary.json().orders).toBe((await get(boss, "/v1/kanban?planId=" + planA1)).json().total);
+    expect((await get(boss, "/v1/rankings?group=product&sort=gross")).statusCode).toBe(200);
+  });
+
+  it("V2: versões de perfil exigem administrador e ficam no projeto", async () => {
+    const name = uniq("perfil");
+    const body = { name, capabilities: ["dashboard.own"] };
+    expect((await post(op1, "/v1/permission-profiles", body)).statusCode).toBe(403);
+    const p = await post(boss, "/v1/permission-profiles", body);
+    expect(p.statusCode).toBe(200);
+    const id = p.json().id;
+    const update = () =>
+      app.inject({
+        method: "PATCH",
+        url: "/v1/permission-profiles/" + id,
+        headers: boss.headers,
+        payload: { ...body, expectedVersion: 1 },
+      });
+    expect((await update()).json().version).toBe(2);
+    expect((await update()).statusCode).toBe(409);
+    const member = await user(a1, orgA, "operator", []);
+    const mid = (await admin.query("select id from memberships where user_id=$1", [member.id])).rows[0].id;
+    expect((await post(boss, "/v1/memberships/" + mid + "/profile", { profileId: id, version: 1 })).statusCode).toBe(200);
+    const stored = (await admin.query("select capabilities,profile_version from memberships where id=$1", [mid])).rows[0];
+    expect(stored).toMatchObject({ capabilities: body.capabilities, profile_version: 1 });
+    const foreign = (await admin.query("select id from memberships where user_id=$1", [op2.id])).rows[0].id;
+    expect((await post(boss, "/v1/memberships/" + foreign + "/profile", { profileId: id, version: 2 })).statusCode).toBe(404);
+  });
+  it("V2: escopo do cursor e preferência por projeto", async () => {
+    const page = (await get(boss, "/v1/orders?limit=1")).json();
+    expect(page.nextCursor).toBeTruthy();
+    const next = await get(boss, "/v1/orders?limit=1&cursor=" + page.nextCursor);
+    expect(next.json().orders[0].id).not.toBe(page.orders[0].id);
+    expect((await get(boss, "/v1/orders?payment=pago&cursor=" + page.nextCursor)).statusCode).toBe(400);
+    expect((await post(boss, "/v1/orders/search", { search: next.json().orders[0].id })).json().orders[0].id).toBe(
+      next.json().orders[0].id,
+    );
+    const setView = (h: H, project: string) =>
+      app.inject({
+        method: "PUT",
+        url: "/v1/projects/" + project + "/orders-view",
+        headers: h.headers,
+        payload: { view: "table" },
+      });
+    expect((await setView(op1, a1)).statusCode).toBe(403);
+    expect((await setView(boss, a2)).statusCode).toBe(400);
+    expect((await setView(boss, a1)).statusCode).toBe(204);
+    const me = (await get(boss, "/v1/me")).json();
+    expect(me.projects.find((p: { id: string }) => p.id === a1).ordersView).toBe("table");
+  });
 });
