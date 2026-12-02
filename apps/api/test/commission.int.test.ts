@@ -127,6 +127,27 @@ run("API — afiliados, comissão, devoluções e inadimplência (Postgres real,
     expect((await post(cobr, "/v1/overdue/run")).json().marked).toBe(0);
   });
 
+  it("classifica na primeira execução após 360 horas e preserva entregas pagas ou parciais", async () => {
+    const delivered = "2030-05-01T18:00:00Z";
+    const ids: string[] = [];
+    for (const payment of ["sem_status", "parcial", "pago"]) {
+      const id = await newOrder();
+      ids.push(id);
+      await tx(pool, { userId: boss.id, projectId: a1 }, async c => {
+        await c.query("select app.transition_order($1,'shipping','sem_status','entregue',$2,null)", [id, delivered]);
+        if (payment !== "sem_status") await c.query("select app.transition_order($1,'payment','sem_status',$2,$3,null)", [id, payment, delivered]);
+      });
+    }
+    const run = (at: string) => tx(pool, { userId: boss.id, projectId: a1 }, c =>
+      c.query("select app.mark_frustrated($1,$2)", [a1, at]));
+    const state = async (id: string) => (await get(boss, `/v1/orders/${id}`)).json().platform;
+    await run("2030-05-16T17:59:59Z");
+    expect(await state(ids[0]!)).toBe("criado");
+    await run("2030-05-16T18:00:00Z");
+    expect(await Promise.all(ids.map(state))).toEqual(["frustrado", "criado", "criado"]);
+    expect((await run("2030-05-16T18:00:00Z")).rows[0]).toEqual({mark_frustrated: 0});
+  });
+
   it("ledger é imutável para a aplicação", async () => {
     await expect(tx(pool, { userId: boss.id, projectId: a1 }, (c) => c.query("update commission_ledger set amount_cents = 1"))).rejects.toMatchObject({ code: "42501" });
   });

@@ -22,6 +22,7 @@ describe("template pos-pago v1", () => {
   });
   it("buckets do kanban só referenciam status existentes", () => {
     const all = new Set(Object.entries(posPagoV1.axes).flatMap(([axis, a]) => a.statuses.map((s) => `${axis}:${s.key}`)));
+    all.add("review:pending");
     for (const b of posPagoV1.kanban)
       for (const ref of b.match) expect(all.has(ref), `${b.key} -> ${ref}`).toBe(true);
   });

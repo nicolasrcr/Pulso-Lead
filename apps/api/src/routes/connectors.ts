@@ -162,11 +162,12 @@ export function registerConnectorRoutes(app: FastifyInstance, pool: pg.Pool, aut
     for (const k of ["number", "series", "accessKey", "issuedAt", "issuerTaxId"]) if (typeof inv[k] !== "string" || !inv[k]) return reply.code(400).send({ error: "invalid_invoice" });
     const load = await tx(pool, ctx, async (c) => {
       need(await granteeIn(c, ctx.userId, ctx.projectId), "orders.edit");
-      const o = (await c.query(`select o.id, o.tracking_code, o.total_cents, o.project_id, cu.name, cu.phone, cu.address, cu.cpf_encrypted, pl.name as plan_name
+      const o = (await c.query(`select o.id, o.released_at, o.tracking_code, o.total_cents, o.project_id, cu.name, cu.phone, cu.address, cu.cpf_encrypted, pl.name as plan_name
           from orders o left join customers cu on cu.id = o.customer_id left join product_plans pl on pl.id = o.plan_id where o.id = $1`, [req.params.id])).rows[0] as
-        { id: string; tracking_code: string | null; total_cents: number; name: string | null; phone: string | null; address: Record<string, string>; cpf_encrypted: Buffer | null; plan_name: string | null } | undefined;
+        { id: string; released_at: Date | null; tracking_code: string | null; total_cents: number; name: string | null; phone: string | null; address: Record<string, string>; cpf_encrypted: Buffer | null; plan_name: string | null } | undefined;
       if (!o) throw new HttpError(404, "not_found");
       if (o.tracking_code) throw new HttpError(409, "already_shipped");
+      if (!o.released_at) throw new HttpError(409, "review_pending");
       const car = await d.carriers(c, ctx.projectId);
       if (!car) throw new HttpError(409, "no_carrier");
       return { o, car };

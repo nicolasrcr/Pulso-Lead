@@ -29,9 +29,10 @@ export function validateTemplate(t: ActivityTemplate): string[] {
 /** O bucket é calculado a partir dos três eixos (nunca armazenado). Um pedido pode estar em mais de um. */
 export function deriveBuckets(
   t: ActivityTemplate,
-  s: { platform: string; shipping: string; payment: string },
+  s: { platform: string; shipping: string; payment: string; pendingReview?: boolean },
 ): string[] {
   const refs = new Set([`platform:${s.platform}`, `shipping:${s.shipping}`, `payment:${s.payment}`]);
+  if (s.pendingReview) refs.add("review:pending");
   return t.kanban.filter((b) => b.match.some((m) => refs.has(m))).map((b) => b.key);
 }
 
