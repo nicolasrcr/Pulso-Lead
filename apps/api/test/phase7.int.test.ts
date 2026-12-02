@@ -86,7 +86,7 @@ run("API — Fase 7: back-office, suspensão somente leitura, exportação, desc
     expect((await status("suspenso", "inadimplência")).statusCode).toBe(200);
     expect((await order(op)).statusCode).toBe(423);
     expect((await post(boss, "/v1/products", { name: "Novo" })).statusCode).toBe(423);
-    expect((await post(boss, `/v1/orders/${existing}/transition`, { axis: "platform", from: "criado", to: "em_analise" })).statusCode).toBe(423);
+    expect((await post(boss, `/v1/orders/${existing}/transition`, { axis: "platform", from: "em_analise", to: "criado" })).statusCode).toBe(423);
     expect((await get(op, "/v1/orders")).statusCode).toBe(200);
     expect((await get(op, "/v1/orders")).json().orders.length).toBeGreaterThanOrEqual(2);
     // jobs não falham por causa da org suspensa

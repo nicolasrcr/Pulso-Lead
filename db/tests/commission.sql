@@ -35,7 +35,10 @@ $$;
 create function pg_temp.try(q text) returns text language plpgsql as $$
 begin execute q; return 'ok'; exception when others then return sqlstate; end $$;
 create function pg_temp.mk(plan text, total int, ext text, aff text default '00000000-0000-0000-0000-0000000d0aa1') returns uuid language plpgsql as $$
-begin return (app.create_order('00000000-0000-0000-0000-0000000000d1', plan::uuid, aff::uuid, '{"name":"C"}', null, total, true, null, ext, 'created', null)->>'id')::uuid; end $$;
+declare o uuid; begin
+  o := (app.create_order('00000000-0000-0000-0000-0000000000d1', plan::uuid, aff::uuid, '{"name":"C"}', null, total, true, null, ext, 'created', null)->>'id')::uuid;
+  perform app.transition_order(o,'platform','em_analise','criado',now(),null);  -- autorizado na pré-análise
+  return o; end $$;
 create function pg_temp.pay(o uuid) returns void language plpgsql as $$
 begin
   perform app.transition_order(o,'payment','sem_status','pendente',now(),null);
@@ -122,26 +125,33 @@ do $$ declare o uuid; begin
   assert pg_temp.try(format($q$ select app.register_return(%L,'returned','x') $q$, o)) = '02000', 'outro projeto não enxerga o pedido';
 end $$;
 
--- 8) inadimplência: dias completos APÓS a entrega > prazo do projeto (10)
-do $$ declare o_late uuid; o_edge uuid; o_paid uuid; o_undel uuid; n int; begin
+-- 8) frustração: dias completos APÓS a entrega > prazo do projeto (10)
+do $$ declare o_late uuid; o_edge uuid; o_paid uuid; o_undel uuid; o_part uuid; n int; begin
   perform pg_temp.as_user('00000000-0000-0000-0000-00000000d01a');
   o_late := pg_temp.mk('00000000-0000-0000-0000-0000000d07a2', 5000, 'od1');
   o_edge := pg_temp.mk('00000000-0000-0000-0000-0000000d07a2', 5000, 'od2');
   o_paid := pg_temp.mk('00000000-0000-0000-0000-0000000d07a2', 5000, 'od3');
   o_undel := pg_temp.mk('00000000-0000-0000-0000-0000000d07a2', 5000, 'od4');
-  perform app.transition_order(o,'platform','criado','cobrado',now(),null) from (values (o_late),(o_edge),(o_paid),(o_undel)) v(o);
+  o_part := pg_temp.mk('00000000-0000-0000-0000-0000000d07a2', 5000, 'od5');
+  perform app.transition_order(o,'platform','criado','cobrado',now(),null) from (values (o_late),(o_edge),(o_paid),(o_undel),(o_part)) v(o);
+  perform app.transition_order(o_part,'shipping','sem_status','entregue','2026-11-01T12:00:00Z',null);
+  perform app.transition_order(o_part,'payment','sem_status','pendente',now(),null);
+  perform app.transition_order(o_part,'payment','pendente','parcial',now(),null);
   perform app.transition_order(o_late,'shipping','sem_status','entregue','2026-11-01T12:00:00Z',null);   -- 23 dias antes de 24/11
   perform app.transition_order(o_edge,'shipping','sem_status','entregue','2026-11-14T12:00:00Z',null);   -- exatamente 10 dias: ainda não
   perform app.transition_order(o_paid,'shipping','sem_status','entregue','2026-11-01T12:00:00Z',null);
   perform pg_temp.pay(o_paid);
   n := app.mark_overdue('00000000-0000-0000-0000-0000000000d1', '2026-11-24T12:00:00Z');
-  assert n = 1, 'só um vira inadimplente, veio ' || n;
-  assert (select platform_status from order_status where order_id = o_late) = 'inadimplente', 'atrasado';
-  assert (select platform_status from order_status where order_id = o_edge) = 'cobrado', 'no limite não é inadimplente';
-  assert (select platform_status from order_status where order_id = o_paid) = 'cobrado', 'pago não é inadimplente';
-  assert (select platform_status from order_status where order_id = o_undel) = 'cobrado', 'não entregue não é inadimplente';
+  assert n = 1, 'só um vira frustrado, veio ' || n;
+  assert (select platform_status from order_status where order_id = o_late) = 'frustrado', 'atrasado';
+  assert (select platform_status from order_status where order_id = o_edge) = 'cobrado', 'no limite não é frustrado';
+  assert (select platform_status from order_status where order_id = o_paid) = 'cobrado', 'pago não é frustrado';
+  assert (select platform_status from order_status where order_id = o_undel) = 'cobrado', 'não entregue não é frustrado';
   assert app.mark_overdue('00000000-0000-0000-0000-0000000000d1', '2026-11-24T12:00:00Z') = 0, 'reexecução é idempotente';
-  assert (select count(*) from order_events where order_id = o_late and axis='platform' and to_value='inadimplente') = 1, 'um evento';
+  assert (select count(*) from order_events where order_id = o_late and axis='platform' and to_value='frustrado') = 1, 'um evento';
+  assert (select platform_status from order_status where order_id = o_part) = 'cobrado', 'pagamento parcial não frustra';
+  perform app.register_return(o_late, 'returned', 'não pagou');
+  assert (select platform_status from order_status where order_id = o_late) = 'devolucao_concluida', 'frustrado admite devolução';
   perform pg_temp.as_user('00000000-0000-0000-0000-00000000d02a');
   assert pg_temp.try($q$ select app.mark_overdue('00000000-0000-0000-0000-0000000000d1') $q$) = '42501', 'sem acesso ao projeto';
 end $$;

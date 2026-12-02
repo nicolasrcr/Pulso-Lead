@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ActionMsg, Badge, Button, Card, Field, Input, Notice, Select, Table, useAction, useLoad } from "../ui";
+import { JtBadge } from "../jt";
 import type { PageProps } from "./types";
 
 const empty = { customerCode: "", password: "", apiAccount: "", privateKey: "", env: "homolog", isDefault: true,
@@ -17,7 +18,7 @@ export function Transportadora({ api, projectId }: PageProps) {
       {list.error && <Notice kind="error">{list.error}</Notice>}
       <Card title="Transportadoras">
         <Table rows={list.data?.carriers ?? []} rowKey={(c) => c.id} empty="Nenhuma conta configurada." cols={[
-          { head: "Transportadora", cell: (c) => c.carrierKey.toUpperCase() }, { head: "Padrão", cell: (c) => (c.isDefault ? <Badge tone="ok">Padrão</Badge> : "-") }, { head: "Status", cell: (c) => <Badge tone={c.enabled ? "ok" : "bad"}>{c.enabled ? "Ativa" : "Inativa"}</Badge> },
+          { head: "Transportadora", cell: (c) => (c.carrierKey === "jt" ? <JtBadge text="J&T Express" /> : c.carrierKey.toUpperCase()) }, { head: "Padrão", cell: (c) => (c.isDefault ? <Badge tone="ok">Padrão</Badge> : "-") }, { head: "Status", cell: (c) => <Badge tone={c.enabled ? "ok" : "bad"}>{c.enabled ? "Ativa" : "Inativa"}</Badge> },
         ]} />
       </Card>
       <Card title="Nova conta J&T">

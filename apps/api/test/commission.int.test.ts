@@ -26,7 +26,12 @@ run("API — afiliados, comissão, devoluções e inadimplência (Postgres real,
     await admin.query("insert into memberships (user_id, organization_id, project_id, role, capabilities, approved_at) values ($1,$2,$3,$4,$5,now())", [reg.json().id, orgA, project, role, caps]);
     return { id: reg.json().id, headers: { authorization: `Bearer ${token}`, "x-project-id": project } };
   }
-  const post = (h: H, url: string, payload?: unknown) => app.inject({ method: "POST", url, headers: h.headers, payload: payload as object });
+  /** Cria pedidos já autorizados na pré-análise (a própria pré-análise é testada em orders.int e commission.int). */
+  const post = async (h: H, url: string, payload?: unknown) => {
+    const r = await app.inject({ method: "POST", url, headers: h.headers, payload: payload as object });
+    if (url === "/v1/orders" && r.statusCode === 201) await admin.query("update order_status set platform_status = 'criado' where order_id = $1 and platform_status = 'em_analise'", [r.json().id]);
+    return r;
+  };
   const get = (h: H, url: string) => app.inject({ method: "GET", url, headers: h.headers });
   const stock = async () => ((await get(boss, "/v1/stock-items")).json().items as { sku: string; quantity: number }[]).find((i) => i.sku === "CX")!.quantity;
   const newOrder = async (extra: object = {}) =>
@@ -114,7 +119,7 @@ run("API — afiliados, comissão, devoluções e inadimplência (Postgres real,
     expect((await post(boss2, `/v1/orders/${id}/return`, { disposition: "returned" })).statusCode).toBe(404);
   });
 
-  it("inadimplência: só entregues, cobrados e não pagos além do prazo do projeto; exige orders.status.all", async () => {
+  it("frustração: só entregues e não pagos além do prazo do projeto; exige orders.status.all", async () => {
     const late = await newOrder(); const fresh = await newOrder();
     for (const id of [late, fresh]) await post(cobr, `/v1/orders/${id}/transition`, { axis: "platform", from: "criado", to: "cobrado" });
     const deliver = (id: string, at: string) => tx(pool, { userId: boss.id, projectId: a1 }, (c) => c.query("select app.transition_order($1,'shipping','sem_status','entregue',$2,null)", [id, at]));
@@ -122,7 +127,7 @@ run("API — afiliados, comissão, devoluções e inadimplência (Postgres real,
     await deliver(fresh, new Date().toISOString());
     expect((await post(op, "/v1/overdue/run")).statusCode).toBe(403);
     expect((await post(cobr, "/v1/overdue/run")).json().marked).toBe(1);
-    expect((await get(boss, `/v1/orders/${late}`)).json().platform).toBe("inadimplente");
+    expect((await get(boss, `/v1/orders/${late}`)).json().platform).toBe("frustrado");
     expect((await get(boss, `/v1/orders/${fresh}`)).json().platform).toBe("cobrado");
     expect((await post(cobr, "/v1/overdue/run")).json().marked).toBe(0);
   });

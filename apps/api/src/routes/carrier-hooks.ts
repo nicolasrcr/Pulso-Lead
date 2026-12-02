@@ -1,6 +1,6 @@
 import type { FastifyInstance, preHandlerAsyncHookHandler } from "fastify";
 import type pg from "pg";
-import { bizContentFromForm, JT_PUSH_ACK, JT_PUSH_FAIL, JtPushError, parseStatusPush, parseTrajectoryPush, verifyPush } from "@pulso/carriers";
+import { bizContentFromForm, JT_PUSH_ACK, JT_PUSH_FAIL, JtPushError, parseStatusPush, parseTrajectoryPush, parseWeightPush, verifyPush, type WeightPush } from "@pulso/carriers";
 import type { CarrierEvent } from "@pulso/domain";
 import { tx, UUID_RE } from "../db.ts";
 import { granteeIn, need, HttpError } from "../authz.ts";
@@ -59,9 +59,10 @@ export function registerCarrierHookRoutes(app: FastifyInstance, pool: pg.Pool, a
   });
 
   // ---- Cotação de frete/prazo (checkFreight). Origem opcional: a J&T usa a do remetente cadastrado. ----
-  app.post<{ Body: { destinationZip?: string; originZip?: string; weightGrams?: number } }>("/v1/shipping/quote", { preHandler: authenticate }, async (req, reply) => {
+  app.post<{ Body: { destinationZip?: string; originZip?: string; weightGrams?: number; insuredCents?: number } }>("/v1/shipping/quote", { preHandler: authenticate }, async (req, reply) => {
     const ctx = as(req); const b = req.body ?? {};
     if (typeof b.destinationZip !== "string" || !Number.isFinite(b.weightGrams) || (b.weightGrams as number) <= 0) return reply.code(400).send({ error: "invalid_quote" });
+    if (b.insuredCents !== undefined && !(Number.isSafeInteger(b.insuredCents) && b.insuredCents >= 0)) return reply.code(400).send({ error: "invalid_quote" });
     const adapter = await tx(pool, ctx, async (c) => {
       need(await granteeIn(c, ctx.userId, ctx.projectId), "orders.edit", "orders.read_all");
       const car = await d.carriers(c, ctx.projectId);
@@ -69,8 +70,8 @@ export function registerCarrierHookRoutes(app: FastifyInstance, pool: pg.Pool, a
       return car.adapter;
     });
     try {
-      const q = await adapter.quote({ origin: { zip: b.originZip ?? "", uf: "" }, destination: { zip: b.destinationZip, uf: "" }, parcel: { weightGrams: b.weightGrams as number, lengthCm: 1, widthCm: 1, heightCm: 1 } });
-      return { carrier: "jt", priceCents: q.priceCents, etaDays: q.etaDays };
+      const q = await adapter.quote({ origin: { zip: b.originZip ?? "", uf: "" }, destination: { zip: b.destinationZip, uf: "" }, parcel: { weightGrams: b.weightGrams as number, lengthCm: 1, widthCm: 1, heightCm: 1 }, insuredCents: b.insuredCents });
+      return { carrier: "jt", priceCents: q.priceCents, etaDays: q.etaDays, ...(q.insuranceCents ? { insuranceCents: q.insuranceCents } : {}) };
     } catch (e) {
       const m = (e as Error).message;
       return reply.code(/inválido|fora do intervalo/.test(m) ? 400 : 502).send({ error: "carrier_quote_failed", message: m });
@@ -106,7 +107,7 @@ export function registerCarrierHookRoutes(app: FastifyInstance, pool: pg.Pool, a
   void app.register(async (scope) => {
     scope.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string", bodyLimit: 1_000_000 }, (_req, body, done) => done(null, body));
 
-    const receive = async (req: { params: { accountId: string }; headers: Record<string, unknown>; body?: unknown }, kind: "trajectory" | "status") => {
+    const receive = async (req: { params: { accountId: string }; headers: Record<string, unknown>; body?: unknown }, kind: "trajectory" | "status" | "weight") => {
       if (!d.systemUserId || !UUID_RE.test(req.params.accountId)) throw new HttpError(404, "not_found");
       const acc = ((await pool.query("select app.carrier_account_lookup($1) as r", [req.params.accountId])).rows[0] as { r: PushAccount | null }).r;
       if (!acc || acc.carrierKey !== "jt") throw new HttpError(404, "not_found");
@@ -119,9 +120,10 @@ export function registerCarrierHookRoutes(app: FastifyInstance, pool: pg.Pool, a
         throw e;
       }
       const events: Pick<CarrierEvent, "status" | "occurredAt">[] = [];
-      let billCode: string | undefined, txlogisticId: string | undefined;
+      let billCode: string | undefined, txlogisticId: string | undefined, weight: WeightPush | undefined;
       try {
         if (kind === "trajectory") { const t = parseTrajectoryPush(biz); billCode = t.billCode; txlogisticId = t.txlogisticId; events.push(...t.events); }
+        else if (kind === "weight") { weight = parseWeightPush(biz); billCode = weight.billCode; }
         else { const s = parseStatusPush(biz); billCode = s.billCode; txlogisticId = s.txlogisticId; if (s.status) events.push({ status: s.status, occurredAt: s.occurredAt }); }
       } catch (e) {
         if (e instanceof JtPushError) throw new HttpError(400, "invalid_push");
@@ -135,11 +137,15 @@ export function registerCarrierHookRoutes(app: FastifyInstance, pool: pg.Pool, a
           `select id from orders where project_id = $1 and (($2::text is not null and tracking_code = $2) or ($3::text is not null and 'PL-' || id::text = $3)) limit 1`,
           [acc.projectId, billCode ?? null, txlogisticId ?? null])).rows[0] as { id: string } | undefined;
         // Pedido desconhecido: confirma mesmo assim, senão a J&T reenvia o mesmo push indefinidamente.
+        if (o && weight) await c.query(
+          `insert into shipment_weights (organization_id, project_id, order_id, weight_grams, length_cm, width_cm, height_cm)
+           select organization_id, project_id, id, $2, $3, $4, $5 from orders where id = $1 on conflict do nothing`,
+          [o.id, weight.weightGrams, weight.lengthCm, weight.widthCm, weight.heightCm]);
         if (o && events.length) await applyCarrierEvents(c, o.id, d.systemUserId!, events as CarrierEvent[]);
       });
       return JT_PUSH_ACK;
     };
-    const wrap = (kind: "trajectory" | "status") => async (req: any, reply: any) => {
+    const wrap = (kind: "trajectory" | "status" | "weight") => async (req: any, reply: any) => {
       try { return await receive(req, kind); }
       catch (e) {
         if (e instanceof HttpError) return reply.code(e.status).send({ ...JT_PUSH_FAIL, error: e.error });
@@ -148,5 +154,6 @@ export function registerCarrierHookRoutes(app: FastifyInstance, pool: pg.Pool, a
     };
     scope.post<{ Params: { accountId: string } }>("/v1/hooks/carriers/:accountId/trajectory", wrap("trajectory"));
     scope.post<{ Params: { accountId: string } }>("/v1/hooks/carriers/:accountId/status", wrap("status"));
+    scope.post<{ Params: { accountId: string } }>("/v1/hooks/carriers/:accountId/weight", wrap("weight"));
   });
 }

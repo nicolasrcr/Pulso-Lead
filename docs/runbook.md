@@ -17,7 +17,7 @@ Gerar o usuário de sistema: registrar via `POST /v1/auth/register` com senha lo
 1. `scripts/run-db-tests.sh` num banco descartável (as migrations e testes SQL precisam passar como não-superusuário).
 2. Aplicar `db/migrations/*.sql` em ordem no banco real com o papel dono. Conceder `app_user` à aplicação.
 3. Subir a API (`node --experimental-strip-types apps/api/src/server.ts` ou build do seu orquestrador). Probes: `GET /health` (vivo), `GET /ready` (banco responde).
-4. Workers `.js`: `apps/tracking` (rastreio público) e `workers/webhook-ingest` — segredos como Worker secrets, nunca em `wrangler.toml`.
+4. Workers `.js`: `apps/tracking` (rastreio público) e `workers/webhook-ingest` — segredos como Worker secrets, nunca em `wrangler.toml`. Os dois chamam a API (`pulso-lead-homolog`) por service binding, então publique a API primeiro. O `webhook-ingest` e a API precisam do mesmo `INGEST_FORWARD_TOKEN` (32+ caracteres); sem ele as rotas `/internal/*` não existem.
 
 ## Jobs (a cada processo da API com `SYSTEM_USER_ID`)
 webhooks de saída 10 s · rastreio 5 min · dashboards 1 h · inadimplência 6 h. Cada job tem trava de instância (`pg_try_advisory_xact_lock`): com várias réplicas só uma executa o ciclo e as demais o pulam; a trava some no commit/rollback ou se o processo cair. Os jobs continuam idempotentes (entregas usam `skip locked`).

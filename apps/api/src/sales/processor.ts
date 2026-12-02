@@ -43,8 +43,8 @@ export async function processSaleEvent(c: Queryable, vault: CpfVault, actorId: s
     let cur = st.payment_status;
     if (cur === "sem_status") { await tr("payment", "sem_status", "pendente"); cur = "pendente"; }
     if (cur === "pendente" || cur === "parcial") await tr("payment", cur, "pago");
-  } else if (sale.paymentStatus === "cancelado" && st.platform_status === "criado") {
-    await tr("platform", "criado", "cancelado_sem_custo");
+  } else if (sale.paymentStatus === "cancelado" && (st.platform_status === "em_analise" || st.platform_status === "criado")) {
+    await tr("platform", st.platform_status, "cancelado_sem_custo");
   }
   return finish("processed");
 }

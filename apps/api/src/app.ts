@@ -22,6 +22,7 @@ import { makeSecretBox } from "./webhooks/secret-box.ts";
 import { makeLimiter } from "./rate-limit.ts";
 import { registerConnectorRoutes } from "./routes/connectors.ts";
 import { registerCarrierHookRoutes } from "./routes/carrier-hooks.ts";
+import { registerInternalIngestRoutes } from "./routes/internal-ingest.ts";
 import { registerBackofficeRoutes } from "./routes/backoffice.ts";
 import { registerExportRoutes } from "./routes/export.ts";
 import { consoleReporter, newRequestId, scrub, type ErrorReporter } from "./observability.ts";
@@ -33,7 +34,7 @@ declare module "fastify" {
   interface FastifyRequest { userId?: string; projectId?: string }
 }
 
-export interface AppDeps { pool?: pg.Pool; cpfKey?: string; rateLimit?: { authPerMin: number; publicPerMin: number }; systemUserId?: string; carriers?: CarrierFactory; labelBaseUrl?: string; reporter?: ErrorReporter; approvedProviders?:string[]; corsOrigins?: string[] }
+export interface AppDeps { pool?: pg.Pool; cpfKey?: string; rateLimit?: { authPerMin: number; publicPerMin: number }; systemUserId?: string; carriers?: CarrierFactory; labelBaseUrl?: string; reporter?: ErrorReporter; approvedProviders?:string[]; corsOrigins?: string[]; ingestToken?: string }
 
 export function buildApp(deps: AppDeps = {}): FastifyInstance {
   const app = Fastify({ logger: false, maxParamLength: 256, genReqId: () => newRequestId() });
@@ -111,6 +112,8 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     registerExportRoutes(app, pool, authenticate);
     registerConnectorRoutes(app, pool, authenticate, { box: integrationBox, vault, carriers, approvedProviders:deps.approvedProviders, systemUserId: deps.systemUserId });
     registerCarrierHookRoutes(app, pool, authenticate, { box: integrationBox, carriers, systemUserId: deps.systemUserId });
+    // Sem token forte (32+ caracteres) ou sem usuário de sistema, as rotas internas nem existem.
+    if (deps.systemUserId && (deps.ingestToken?.length ?? 0) >= 32) registerInternalIngestRoutes(app, pool, { token: deps.ingestToken!, systemUserId: deps.systemUserId, box: integrationBox, vault, approvedProviders: deps.approvedProviders });
     registerOrderRoutes(app, pool, authenticate, makeCpfVault(deps.cpfKey ?? ""));
   }
   return app;

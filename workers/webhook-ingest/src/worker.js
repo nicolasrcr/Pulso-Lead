@@ -32,7 +32,8 @@ export async function handleWebhook(request, deps) {
   const [, projectId, provider] = m;
   const raw = await request.text();
   const given = request.headers.get("x-signature") ?? "";
-  const secret = await deps.getSecret(projectId, provider);
+  let secret;
+  try { secret = await deps.getSecret(projectId, provider); } catch { return json(503, { error: "secret_unavailable" }); }
   if (!secret || !given || !safeEqual(await hmacHex(secret, raw), given)) return json(401, { error: "invalid_signature" });
 
   let payload;
@@ -46,16 +47,20 @@ export async function handleWebhook(request, deps) {
 
 export default {
   async fetch(request, env) {
+    // Com o service binding "API" a chamada vai direto ao Worker da API (a URL só serve de base).
+    const call = (path, init) => (env.API ? env.API.fetch(`https://api.interno${path}`, init) : fetch(`${env.INGEST_FORWARD_URL}${path}`, init));
     return handleWebhook(request, {
       // Resolve o segredo pela API interna; nunca guarda segredo em código.
       getSecret: async (projectId, provider) => {
-        const r = await fetch(`${env.INGEST_FORWARD_URL}/internal/webhook-secret?project=${encodeURIComponent(projectId)}&provider=${encodeURIComponent(provider)}`, {
+        const r = await call(`/internal/webhook-secret?project=${encodeURIComponent(projectId)}&provider=${encodeURIComponent(provider)}`, {
           headers: { authorization: `Bearer ${env.INGEST_FORWARD_TOKEN}` },
         });
-        return r.ok ? (await r.json()).secret : null;
+        if (r.status === 404 || r.status === 409) return null;
+        if (!r.ok) throw new Error(`api ${r.status}`); // falha temporária: o provedor deve reenviar
+        return (await r.json()).secret;
       },
       forward: async (evt) => {
-        const r = await fetch(`${env.INGEST_FORWARD_URL}/internal/ingest`, {
+        const r = await call("/internal/ingest", {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${env.INGEST_FORWARD_TOKEN}` },
           body: JSON.stringify(evt),

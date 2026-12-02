@@ -19,6 +19,8 @@ A J&T é a única transportadora da plataforma. Tudo passa por `CarrierAdapter` 
 | Rastreio | `/webopenplatformapi/api/logistics/trace` | `track`, `trackMany` (até 30/consulta) | job `syncTrackingAll` (5 min) |
 | Etiqueta PDF | `/webopenplatformapi/api/order/printOrder` | `getLabel` | `GET /v1/labels/:code` |
 | Consultar pedido | `/webopenplatformapi/api/order/getOrders` | `getOrder` | — (uso interno) |
+| Assinar push de peso | `/webopenplatformapi/api/waybillWeight/subscribe` | `subscribeWeight` (lotes de 30) | automático ao criar o envio |
+| Emitir DC-e | `/webopenplatformapi/api/dce/apply` | `applyDce` | `POST /v1/orders/:id/dce` |
 | Assinar push de trajetória | `/webopenplatformapi/api/trace/subscribe` | `subscribeTracking` (lotes de 1000) | automático ao criar o envio; `POST /v1/orders/:id/tracking/subscribe` |
 
 ### Exemplos de payload (`bizContent`)
@@ -58,9 +60,23 @@ Idempotência: `applyCarrierEvents` ignora evento repetido, mais antigo que o ú
 
 `packages/carriers/src/jt/events.ts`: `problemType` > `scanCode` > texto de `scanType` > `desconhecido`; entrega (`scanCode` 100) sempre vence. Horários `yyyy-MM-dd HH:mm:ss` são interpretados em `-03:00`.
 
+## Documentos fiscais (`invoice.type`)
+
+| Tipo | `docType` J&T | Obrigatórios |
+| --- | --- | --- |
+| `nfe` (padrão) | 0 | número, série, chave (44), emissão, CNPJ do emitente |
+| `dc` | 1 | número, emissão |
+| `dce` | 20 | chave (44), emissão |
+| `cte` (subcontratação/redespacho) | 0 | dados da NF-e + chave do CT-e |
+
+Push de peso: `POST https://<host-da-api>/v1/hooks/carriers/<accountId>/weight` (grava em `shipment_weights`, sem duplicar reenvio).
+
 ## Pendências conhecidas
 
-- O mapa de `scanType` do push de status é conservador (só coleta/cancelamento) e precisa ser conferido com payload real.
-- `printOrder` e `getOrders` só funcionam em produção; validar com um `billCode` real.
-- Pushes de transportadora não passam por `webhook_events_raw` (o CHECK de provider cobre só vendas); a idempotência vem de `applyCarrierEvents`.
-- Fora do escopo por ora: push e assinatura de peso (`/api/waybillWeight/subscribe`), DCe (`/api/dce/apply`) e CT-e/Minuta.
+- Validar em homologação: lista de itens do `dce/apply` (o exemplo da documentação veio cortado), nome do campo de peso no push (`packageChargeWeight`), CT-e, DC e DC-e.
+- Valores monetários seguem inteiros em reais (regra registrada na homologação), embora os exemplos recebidos mostrem decimais em `invoiceMoney`: confirmar com a J&T.
+- O mapa de `scanType` do push de status precisa ser conferido com payload real.
+- O manual de etiqueta cita outro caminho (`/order/r/printOrder`); mantido o oficial `/order/printOrder`, sobrescrevível por conta. Validar etiqueta e `getOrders` com um `billCode` real.
+- Múltiplos volumes (`orderInformation`) não implementado: depende de liberação contratual da J&T.
+- Webhook de CT-e/Minuta: o pacote recebido veio vazio.
+- Pushes de transportadora não passam por `webhook_events_raw`; a idempotência vem de `applyCarrierEvents` e da chave única de `shipment_weights`.

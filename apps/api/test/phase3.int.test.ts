@@ -43,7 +43,12 @@ run("API — Fase 3: conectores de venda, transportadora J&T (mock), rastreio", 
     if (platformAdmin) await admin.query("update app_users set platform_admin = true where id = $1", [reg.json().id]);
     return { id: reg.json().id, headers: { authorization: `Bearer ${token}`, "x-project-id": project } };
   }
-  const post = (h: H, url: string, payload?: unknown) => app.inject({ method: "POST", url, headers: h.headers, payload: payload as object });
+  /** Cria pedidos já autorizados na pré-análise (a própria pré-análise é testada em orders.int e commission.int). */
+  const post = async (h: H, url: string, payload?: unknown) => {
+    const r = await app.inject({ method: "POST", url, headers: h.headers, payload: payload as object });
+    if (url === "/v1/orders" && r.statusCode === 201) await admin.query("update order_status set platform_status = 'criado' where order_id = $1 and platform_status = 'em_analise'", [r.json().id]);
+    return r;
+  };
   const get = (h: H, url: string) => app.inject({ method: "GET", url, headers: h.headers });
   const hook = (id: string, secret: string, body: object) => app.inject({ method: "POST", url: `/v1/hooks/sales/${id}`, headers: { "x-webhook-token": secret }, payload: body });
   const status = async (id: string) => (await admin.query("select platform_status, payment_status, shipping_status from order_status where order_id = $1", [id])).rows[0];
@@ -102,7 +107,7 @@ run("API — Fase 3: conectores de venda, transportadora J&T (mock), rastreio", 
       const o = (await admin.query(`select id, total_cents, affiliate_id from orders where external_id = 'T1' and project_id = '${p1}'`)).rows[0];
       expect(o.total_cents).toBe(19790);
       expect(o.affiliate_id).toBe(aff);
-      expect(await status(o.id)).toMatchObject({ payment_status: "sem_status", platform_status: "criado" });
+      expect(await status(o.id)).toMatchObject({ payment_status: "sem_status", platform_status: "em_analise" });
     });
     it("reenvio do mesmo evento é duplicata (não cria 2º pedido)", async () => {
       const r = await hook(conn.id, conn.secret, sale("T1"));

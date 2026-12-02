@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, preHandlerAsyncHookHandler } from "fastify";
 import type pg from "pg";
 import { tx, UUID_RE } from "../db.ts";
@@ -6,8 +6,9 @@ import { granteeIn, need, HttpError } from "../authz.ts";
 import type { SecretBox } from "../webhooks/secret-box.ts";
 import type { CpfVault } from "../auth/cpf-vault.ts";
 import type { CarrierFactory } from "../carriers.ts";
-import { PROVIDERS, mapSale, type Provider } from "../sales/mappers.ts";
+import { PROVIDERS, type Provider } from "../sales/mappers.ts";
 import { processSaleEvent } from "../sales/processor.ts";
+import { ingestSale } from "../sales/ingest.ts";
 import { applyCarrierEvents } from "../tracking/sync.ts";
 import { audit } from "../audit.ts";
 
@@ -89,16 +90,7 @@ export function registerConnectorRoutes(app: FastifyInstance, pool: pg.Pool, aut
     if (!eq(given, d.box.open(conn.secretSealed))) return reply.code(401).send({ error: "unauthorized" });
     if (!approved(conn.provider)) return reply.code(409).send({error:"provider_not_approved"});
     const payload = (req.body ?? {}) as unknown;
-    const eventId = mapSale(conn.provider, payload)?.eventId ?? `raw:${createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 40)}`;
-    const sys = { userId: d.systemUserId, projectId: conn.projectId };
-    const out = await tx(pool, sys, async (c) => {
-      // Organização suspensa não recebe vendas novas (o admin da plataforma ignora o bloqueio de escrita, então checamos aqui).
-      const susp = ((await c.query("select app.org_suspended(organization_id) as s from projects where id = $1", [conn.projectId])).rows[0] as { s: boolean }).s;
-      if (susp) throw new HttpError(423, "organization_suspended");
-      const ing = ((await c.query("select app.ingest_sale_event($1,$2,$3,$4::jsonb,true) as r", [conn.projectId, conn.provider, eventId, JSON.stringify(payload)])).rows[0] as { r: { id: string; duplicate: boolean } }).r;
-      if (ing.duplicate) return { duplicate: true, status: "duplicate" };
-      return { duplicate: false, status: await processSaleEvent(c, d.vault, d.systemUserId!, ing.id) };
-    });
+    const out = await ingestSale(pool, { vault: d.vault, systemUserId: d.systemUserId }, conn.projectId, conn.provider, payload);
     return reply.code(200).send(out);
   });
 
@@ -159,13 +151,17 @@ export function registerConnectorRoutes(app: FastifyInstance, pool: pg.Pool, aut
     const p = b.parcel ?? {};
     for (const k of ["weightGrams", "lengthCm", "widthCm", "heightCm"]) if (!(typeof p[k] === "number" && p[k] > 0)) return reply.code(400).send({ error: "invalid_parcel" });
     const inv = b.invoice ?? {};
-    for (const k of ["number", "series", "accessKey", "issuedAt", "issuerTaxId"]) if (typeof inv[k] !== "string" || !inv[k]) return reply.code(400).send({ error: "invalid_invoice" });
+    const needed: Record<string, string[]> = { nfe: ["number", "series", "accessKey", "issuedAt", "issuerTaxId"], dc: ["number", "issuedAt"], dce: ["accessKey", "issuedAt"], cte: ["number", "series", "accessKey", "issuedAt", "issuerTaxId", "cteKey"] };
+    const type = inv.type ?? "nfe";
+    if (!Object.hasOwn(needed, type) || needed[type]!.some((k) => typeof inv[k] !== "string" || !inv[k])) return reply.code(400).send({ error: "invalid_invoice" });
+    const invoice = { type, number: String(inv.number ?? ""), series: String(inv.series ?? ""), accessKey: String(inv.accessKey ?? ""), issuedAt: String(inv.issuedAt), issuerTaxId: String(inv.issuerTaxId ?? ""), ...(inv.cteKey ? { cteKey: String(inv.cteKey) } : {}) };
     const load = await tx(pool, ctx, async (c) => {
       need(await granteeIn(c, ctx.userId, ctx.projectId), "orders.edit");
-      const o = (await c.query(`select o.id, o.tracking_code, o.total_cents, o.project_id, cu.name, cu.phone, cu.address, cu.cpf_encrypted, pl.name as plan_name
+      const o = (await c.query(`select o.id, o.tracking_code, o.total_cents, (select platform_status from order_status where order_id = o.id) as platform, o.project_id, cu.name, cu.phone, cu.address, cu.cpf_encrypted, pl.name as plan_name
           from orders o left join customers cu on cu.id = o.customer_id left join product_plans pl on pl.id = o.plan_id where o.id = $1`, [req.params.id])).rows[0] as
         { id: string; tracking_code: string | null; total_cents: number; name: string | null; phone: string | null; address: Record<string, string>; cpf_encrypted: Buffer | null; plan_name: string | null } | undefined;
       if (!o) throw new HttpError(404, "not_found");
+      if ((o as { platform?: string }).platform === "em_analise") throw new HttpError(409, "awaiting_analysis");
       if (o.tracking_code) throw new HttpError(409, "already_shipped");
       const car = await d.carriers(c, ctx.projectId);
       if (!car) throw new HttpError(409, "no_carrier");
@@ -179,7 +175,7 @@ export function registerConnectorRoutes(app: FastifyInstance, pool: pg.Pool, aut
       ship = await car.adapter.createShipment({
         orderId: o.id, recipientName: o.name ?? "Cliente", recipientDocument: doc, recipientPhone: o.phone ?? undefined,
         destination: { zip: a.zip ?? "", uf: a.uf ?? "", city: a.city, street: a.street, number: a.number, district: a.district, complement: a.complement },
-        parcel: p, totalCents: o.total_cents, items: b.items?.length ? b.items : [{ name: o.plan_name ?? "Produto", quantity: 1, unitCents: o.total_cents }], invoice: inv,
+        parcel: p, totalCents: o.total_cents, items: b.items?.length ? b.items : [{ name: o.plan_name ?? "Produto", quantity: 1, unitCents: o.total_cents }], invoice,
       });
     } catch (e) { return reply.code(422).send({ error: "carrier_rejected", message: (e as Error).message }); }
     await tx(pool, ctx, async (c) => {
@@ -190,7 +186,42 @@ export function registerConnectorRoutes(app: FastifyInstance, pool: pg.Pool, aut
     // Assinatura do push de trajetória (best-effort): se falhar, o job de rastreio continua cobrindo o pedido.
     const sub = (car.adapter as { subscribeTracking?: (codes: string[]) => Promise<string[]> }).subscribeTracking;
     if (typeof sub === "function") await sub.call(car.adapter, [ship.trackingCode]).catch(() => undefined);
+    const weigh = (car.adapter as { subscribeWeight?: (codes: string[]) => Promise<string[]> }).subscribeWeight;
+    if (typeof weigh === "function") await weigh.call(car.adapter, [ship.trackingCode]).catch(() => undefined);
     return reply.code(201).send({ trackingCode: ship.trackingCode, labelUrl: ship.labelUrl });
+  });
+
+  // ---- DC-e emitida pela transportadora (dce/apply): devolve a chave para usar no envio ----
+  app.post<{ Params: { id: string }; Body: { ncm?: string } }>("/v1/orders/:id/dce", { preHandler: authenticate }, async (req, reply) => {
+    const ctx = as(req);
+    if (!UUID_RE.test(req.params.id)) return reply.code(400).send({ error: "invalid_order" });
+    const ncm = String(req.body?.ncm ?? "");
+    if (!/^\d{8}$/.test(ncm)) return reply.code(400).send({ error: "invalid_ncm" });
+    const { o, car } = await tx(pool, ctx, async (c) => {
+      need(await granteeIn(c, ctx.userId, ctx.projectId), "orders.edit");
+      const o = (await c.query(`select o.id, o.tracking_code, o.total_cents, (select platform_status from order_status where order_id = o.id) as platform, cu.name, cu.address, cu.cpf_encrypted, pl.name as plan_name
+          from orders o left join customers cu on cu.id = o.customer_id left join product_plans pl on pl.id = o.plan_id where o.id = $1`, [req.params.id])).rows[0] as
+        { id: string; tracking_code: string | null; total_cents: number; name: string | null; address: Record<string, string> | null; cpf_encrypted: Buffer | null; plan_name: string | null } | undefined;
+      if (!o) throw new HttpError(404, "not_found");
+      if ((o as { platform?: string }).platform === "em_analise") throw new HttpError(409, "awaiting_analysis");
+      if (o.tracking_code) throw new HttpError(409, "already_shipped");
+      const car = await d.carriers(c, ctx.projectId);
+      if (!car) throw new HttpError(409, "no_carrier");
+      return { o, car };
+    });
+    const adapter = car.adapter as { applyDce?: (i: unknown) => Promise<{ accessKey: string; recordedAt: string }> };
+    if (typeof adapter.applyDce !== "function") return reply.code(409).send({ error: "not_supported" });
+    const a = o.address ?? {};
+    let dce: { accessKey: string; recordedAt: string };
+    try {
+      dce = await adapter.applyDce({
+        recipientName: o.name ?? "Cliente", recipientDocument: o.cpf_encrypted ? d.vault.decrypt(o.cpf_encrypted) : "",
+        destination: { zip: a.zip ?? "", uf: a.uf ?? "", city: a.city, street: a.street, number: a.number, district: a.district, complement: a.complement },
+        items: [{ name: o.plan_name ?? "Produto", quantity: 1, unitCents: o.total_cents, ncm }],
+      });
+    } catch (e) { return reply.code(422).send({ error: "carrier_dce_failed", message: (e as Error).message }); }
+    await tx(pool, ctx, (c) => audit(c, ctx.userId, ctx.projectId, "carrier.dce_apply", "order", o.id, { accessKey: dce.accessKey }));
+    return reply.code(201).send(dce);
   });
 
   // Reenvio manual do rastreio à origem (reenfileira SHIPPING_REGISTER e zera o "sincronizado").

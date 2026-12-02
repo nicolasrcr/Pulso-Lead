@@ -4,6 +4,7 @@ const BY_CODE: Record<string, string> = {
   provider_not_approved:"Esta plataforma de vendas aguarda homologação para uso em produção.",
   idempotency_conflict:"Os dados mudaram desde a tentativa anterior. Revise o pedido.",
   organization_suspended: "Organização suspensa: somente leitura. Procure o fornecedor.",
+  awaiting_analysis: "Pedido em pré-análise. Autorize antes de liberar estoque ou gerar o envio.",
   insufficient_stock: "Estoque insuficiente para liberar este pedido.",
   stale_state: "O pedido mudou enquanto você olhava. Atualize e tente de novo.",
   invalid_transition: "Essa mudança de status não é permitida.",

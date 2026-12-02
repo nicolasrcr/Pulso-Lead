@@ -31,7 +31,7 @@ Legenda: ✅ pronto e testado · 🟡 pronto contra contrato/mock, **falta crede
 
 ## Atualização V2
 
-Aplique as migrations 0013 a 0019 antes de iniciar a API atualizada. O cadastro manual usa uma chave UUID por intenção. Os vínculos antigos continuam com as permissões anteriores. Uma nova versão de perfil é aplicada individualmente em Equipe.
+Aplique as migrations 0013 a 0021 antes de iniciar a API atualizada. O cadastro manual usa uma chave UUID por intenção. Os vínculos antigos continuam com as permissões anteriores. Uma nova versão de perfil é aplicada individualmente em Equipe.
 
 Para homologar a interface por projeto, escolha Quadro Kanban em Equipe → Visualização inicial de pedidos neste projeto. Projetos legados abrem na tabela até a ativação. Novos projetos que usam a configuração padrão abrem no quadro. A alternância manual continua disponível. A reversão de aplicação pode manter as migrations aditivas.
 

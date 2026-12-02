@@ -74,7 +74,7 @@ Como Analista de Cobrança, quero ver pedidos entregues e não pagos, cobrar e r
 **Aceite**
 1. Pagamento tem status (seção 5), método e data **[OBS]**.
 2. Posso "Declarar como Cobrado" um pedido que requer atenção **[OBS]**.
-3. Pedidos entregues e não pagos após o prazo viram **Inadimplente**; os definitivamente sem receita viram **Frustrado** **[INF]**. **[DEC 2026-11-22]** o prazo para virar Inadimplente é **configurável por projeto, padrão 15 dias** após a entrega. Passagem para Frustrado continua sendo decisão de cobrança **[?]**.
+3. Pedidos entregues e não pagos após o prazo viram **Inadimplente**; os definitivamente sem receita viram **Frustrado** **[INF]**. **[DEC 2026-11-22]** o prazo para virar Inadimplente é **configurável por projeto, padrão 15 dias** após a entrega. Passagem para Frustrado continua sendo decisão de cobrança **[?]**. **[DEC 2026-12-02, substitui o anterior]** todo pedido nasce em pré-análise (**Reportado**) e só libera estoque e envio depois de **Autorizado**; entregue além do prazo (padrão 15 dias) sem pagamento **Pago** nem **Parcial** vira **Frustrado** automaticamente. Inadimplente deixa de ser automático.
 4. Atualização de cobrança dispara o evento de saída "Cobrança Atualizada" **[OBS]**.
 
 ### US5b — Painel de pedidos por situação (P1)
