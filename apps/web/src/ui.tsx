@@ -2,15 +2,11 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { errorText } from "./errors";
 
 export const box: CSSProperties = { background: "var(--color-surface)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", padding: "var(--space-4)" };
-const btn: CSSProperties = { background: "var(--color-brand)", color: "var(--color-onBrand)", border: 0, borderRadius: "var(--radius-md)", padding: "var(--space-2) var(--space-4)", cursor: "pointer" };
-const btn2: CSSProperties = { ...btn, background: "var(--color-surface)", color: "var(--color-text)", border: "1px solid var(--color-border)" };
-const btnDanger: CSSProperties = { ...btn, background: "var(--color-danger)", color: "var(--color-onDanger)" };
-
-export function Button({ kind = "primary", ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "danger" }) {
-  return <button {...p} style={{ ...(kind === "secondary" ? btn2 : kind === "danger" ? btnDanger : btn), opacity: p.disabled ? 0.6 : 1, ...p.style }} />;
+export function Button({ kind = "primary", className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "danger" }) {
+  return <button {...props} className={className ? `ui-button ${className}` : "ui-button"} data-kind={kind} />;
 }
 export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label style={{ display: "block", marginBottom: "var(--space-3)" }}><span style={{ display: "block", color: "var(--color-muted)", fontSize: 13 }}>{label}</span>{children}</label>;
+  return <label className="ui-field"><span>{label}</span>{children}</label>;
 }
 export const inputStyle: CSSProperties = { display: "block", width: "100%", padding: "var(--space-2)", border: "1px solid var(--color-control)", borderRadius: "var(--radius-sm)", font: "inherit", boxSizing: "border-box" };
 export const Input = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} style={{ ...inputStyle, ...p.style }} />;
@@ -18,9 +14,9 @@ export const Select = (p: React.SelectHTMLAttributes<HTMLSelectElement>) => <sel
 
 export function Card({ title, children, actions }: { title?: string; children: ReactNode; actions?: ReactNode }) {
   return (
-    <section style={{ ...box, marginBottom: "var(--space-4)" }}>
-      {(title || actions) && <div style={{ display: "flex", alignItems: "center", gap: "var(--space-3)", marginBottom: "var(--space-3)" }}>
-        {title && <h2 style={{ margin: 0, fontSize: 16 }}>{title}</h2>}<span style={{ marginLeft: "auto", display: "flex", gap: "var(--space-2)" }}>{actions}</span></div>}
+    <section className="ui-card">
+      {(title || actions) && <div className="ui-card-header">
+        {title && <h2>{title}</h2>}{actions && <div className="ui-card-actions">{actions}</div>}</div>}
       {children}
     </section>
   );
@@ -30,17 +26,15 @@ export function Notice({ kind = "info", children }: { kind?: "info" | "error" | 
   return <p role={kind === "error" ? "alert" : "status"} style={{ color, margin: "var(--space-2) 0" }}>{children}</p>;
 }
 export function Badge({ children, tone = "muted" }: { children: ReactNode; tone?: "muted" | "ok" | "warn" | "bad" }) {
-  const c = { muted: "var(--color-muted)", ok: "var(--color-success)", warn: "var(--color-warning)", bad: "var(--color-danger)" }[tone];
-  return <span style={{ border: `1px solid ${c}`, color: c, borderRadius: 999, padding: "0 8px", fontSize: 12, whiteSpace: "nowrap" }}>{children}</span>;
+  return <span className="ui-badge" data-tone={tone}>{children}</span>;
 }
 export function Table<T>({ rows, cols, empty = "Nada por aqui ainda.", rowKey }: { rows: T[]; cols: { head: string; cell: (r: T) => ReactNode; align?: "right" }[]; empty?: string; rowKey: (r: T) => string }) {
   if (!rows.length) return <Notice>{empty}</Notice>;
-  const th: CSSProperties = { textAlign: "left", padding: "var(--space-2)", borderBottom: "1px solid var(--color-border)", color: "var(--color-muted)", fontWeight: 500, fontSize: 13 };
   return (
-    <div style={{ overflowX: "auto" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse" }}>
-        <thead><tr>{cols.map((c) => <th key={c.head} style={{ ...th, textAlign: c.align ?? "left" }}>{c.head}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => <tr key={rowKey(r)}>{cols.map((c) => <td key={c.head} style={{ padding: "var(--space-2)", borderBottom: "1px solid var(--color-border)", textAlign: c.align ?? "left", whiteSpace: c.align === "right" ? "nowrap" : undefined }}>{c.cell(r)}</td>)}</tr>)}</tbody>
+    <div className="ui-table-scroll">
+      <table className="ui-table">
+        <thead><tr>{cols.map((c) => <th key={c.head} scope="col" data-align={c.align}>{c.head}</th>)}</tr></thead>
+        <tbody>{rows.map((r) => <tr key={rowKey(r)}>{cols.map((c) => <td key={c.head} data-align={c.align}>{c.cell(r)}</td>)}</tr>)}</tbody>
       </table>
     </div>
   );
