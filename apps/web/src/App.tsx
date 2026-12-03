@@ -149,12 +149,14 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
         <div id="menu" className={menu ? "side-body open" : "side-body"}>
         {me.projects.length > 0 && <select aria-label="Projeto" value={projectId} onChange={(e) => { history.replaceState(null,"",location.pathname+location.hash); sessionStorage.setItem("pulso.project",e.target.value); setProjectId(e.target.value); api.selectProject(e.target.value); }} style={{ width: "100%", marginBottom: "var(--space-3)",borderInlineStart:"5px solid "+(me.projects.find(p=>p.id===projectId)?.identity?.color??"var(--color-brand)") }}>
           {me.projects.map((p) => <option key={p.id} value={p.id}>{p.identity?.name??p.name}</option>)}</select>}
-        {pages.map((p) => <button key={p.key} onClick={() => go(p.key)} aria-current={p.key === current ? "page" : undefined}
-          style={{ display: "block", width: "100%", textAlign: "left", border: 0, borderRadius: "var(--radius-sm)", padding: "var(--space-2)", cursor: "pointer", font: "inherit",
-            background: p.key === current ? "var(--color-brand)" : "transparent", color: p.key === current ? "var(--color-onBrand)" : "inherit" }}>{p.label}{p.key==="avisos" && urgent>0 && " · "+urgent+" urgente(s)"}</button>)}
-        <label>Tema <select value={theme} onChange={e=>setTheme(e.target.value)}><option value="system">Do dispositivo</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
-        <p style={{ fontSize: 13 }}>{me.user.name}</p>
-        <Button kind="secondary" onClick={async () => { await api.logout().catch(() => undefined); onLogout(); }}>Sair</Button>
+        <div className="side-links">
+          {pages.map((p) => <button key={p.key} type="button" onClick={() => go(p.key)} aria-current={p.key === current ? "page" : undefined}>{p.label}{p.key==="avisos" && urgent>0 && " · "+urgent+" urgente(s)"}</button>)}
+        </div>
+        <div className="side-account">
+          <label className="ui-field"><span>Tema</span><select value={theme} onChange={e=>setTheme(e.target.value)}><option value="system">Do dispositivo</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
+          <p>{me.user.name}</p>
+          <Button kind="secondary" onClick={async () => { await api.logout().catch(() => undefined); onLogout(); }}>Sair</Button>
+        </div>
         </div>
       </nav>
       <main className="content">
