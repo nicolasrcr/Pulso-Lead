@@ -105,7 +105,7 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false, excepti
         </Field>
         <Button disabled={search.trim()===term}>Pesquisar</Button>
       </form>
-      <details>
+      <details className="order-filter-panel">
         <summary>Filtros</summary>
         <div className="order-filters">
           {(["from", "to"] as const).map((key, i) => (

@@ -2,8 +2,8 @@
 // Paleta final ainda a validar no Coolors (https://coolors.co/); trocar valores aqui não muda a API.
 export const tokens = {
   color: {
-    brand: "#4338CA", onBrand: "#FFFFFF", link: "#4338CA", surface: "#FFFFFF", background: "#F6F7FB",
-    text: "#111827", muted: "#4B5563", border: "#E5E7EB", control: "#7C8494",
+    brand: "#4338CA", onBrand: "#FFFFFF", link: "#4338CA", surface: "#FFFFFF", background: "#F4F7FA",
+    text: "#0F172A", muted: "#4B5563", border: "#DCE4ED", control: "#7C8494",
     success: "#047857", warning: "#B45309", danger: "#B91C1C", onDanger: "#FFFFFF",
   },
   font: { sans: "'Inter Variable', Inter, system-ui, sans-serif" },
@@ -12,9 +12,9 @@ export const tokens = {
 } as const;
 
 export const darkColors: Record<keyof typeof tokens.color, string> = {
-  brand: "#4F46E5", onBrand: "#FFFFFF", link: "#A5B4FC", surface: "#171A23", background: "#0F1117",
-  text: "#F3F4F6", muted: "#A7AFBD", border: "#2A2F3C", control: "#6B7385",
-  success: "#34D399", warning: "#FBBF24", danger: "#F87171", onDanger: "#111827",
+  brand: "#4F46E5", onBrand: "#FFFFFF", link: "#A5B4FC", surface: "#111C2E", background: "#0B1220",
+  text: "#F3F4F6", muted: "#A7AFBD", border: "#26364C", control: "#6B7385",
+  success: "#34D399", warning: "#FBBF24", danger: "#F87171", onDanger: "#0F172A",
 };
 
 export function toCssVariables(t: typeof tokens): string {
@@ -40,11 +40,11 @@ button, input, select { min-height: 36px; }
 input, select, textarea { background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-control); border-radius: var(--radius-sm); }
 :focus-visible { outline: 2px solid var(--color-link); outline-offset: 2px; }
 .shell { display: flex; min-height: 100dvh; }
-.side { width: 220px; flex-shrink: 0; padding: var(--space-4); border-right: 1px solid var(--color-border); background: var(--color-surface); }
+.side { width: 232px; flex-shrink: 0; padding: var(--space-4); border-right: 1px solid var(--color-border); background: var(--color-surface); }
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
-.side-head h2 { margin: 0; }
+.side-head h2 { margin: 0; font-size: 1.16rem; letter-spacing: -.04em; }
 .menu-toggle { display: none; }
-.content { flex: 1; min-width: 0; padding: var(--space-5); }
+.content { flex: 1; min-width: 0; padding: clamp(16px, 3vw, 40px); }
 @media (max-width: 767px) {
   .shell { flex-direction: column; }
   .side { width: 100%; border-right: 0; border-bottom: 1px solid var(--color-border); }
