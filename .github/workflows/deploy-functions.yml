@@ -1,7 +1,16 @@
 name: deploy-functions
-# Publicação manual da Edge Function. Requer o segredo SUPABASE_ACCESS_TOKEN no repositório.
+# Publicação da Edge Function. Requer o segredo SUPABASE_ACCESS_TOKEN no repositório.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-functions.yml'
+      - 'apps/api/**'
+      - 'packages/**'
+      - 'scripts/build-function.js'
+      - 'supabase/config.toml'
+      - 'pnpm-lock.yaml'
 jobs:
   deploy:
     runs-on: ubuntu-latest
