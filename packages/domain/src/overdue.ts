@@ -1,8 +1,4 @@
-const DAY_MS = 86_400_000;
-
-/** Inadimplente só depois de `graceDays` dias completos após a entrega, sem pagamento. */
-export function isOverdue(i: { deliveredAt: Date | null; paid: boolean; now: Date; graceDays: number }): boolean {
-  if (i.paid || !i.deliveredAt) return false;
-  const elapsedDays = Math.floor((i.now.getTime() - i.deliveredAt.getTime()) / DAY_MS);
-  return elapsedDays > i.graceDays;
+/** Elegível a partir de 360 horas da primeira entrega. paid inclui pagamento parcial. */
+export function isOverdue(i: { deliveredAt: Date | null; paid: boolean; now: Date; graceDays?: number }): boolean {
+  return !i.paid && i.deliveredAt !== null && i.now.getTime() - i.deliveredAt.getTime() >= 360 * 3_600_000;
 }

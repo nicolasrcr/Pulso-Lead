@@ -269,10 +269,11 @@ function OrderResults({
                       <span>
                         {formatBrl(o.totalCents)} · {fmtDate(o.createdAt)}
                       </span>
-                      <span>
-                        {label("shipping", o.shipping)} · {label("payment", o.payment)}
-                      </span>
-                      <span>{o.customerPhone??"Sem telefone"}</span>
+                      <span>{label("shipping", o.shipping)}</span>
+                      {["entregue", "entregue_caixa"].includes(o.shipping) && ["sem_status", "pendente"].includes(o.payment)
+                        ? <Badge tone="warn">Pagamento pendente</Badge>
+                        : <span>{label("payment", o.payment)}</span>}
+                      <small>{o.customerPhone??"Sem telefone"}</small>
                       {o.tags?.length>0 && <span>{o.tags.join(" · ")}</span>}
                       <small>
                         {o.trackingSynced ? "Rastreio sincronizado" : "Sem sincronização confirmada"}{" "}

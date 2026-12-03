@@ -31,7 +31,7 @@ Legenda: ✅ pronto e testado · 🟡 pronto contra contrato/mock, **falta crede
 
 ## Atualização V2
 
-Aplique as migrations 0013 a 0021 antes de iniciar a API atualizada. O cadastro manual usa uma chave UUID por intenção. Os vínculos antigos continuam com as permissões anteriores. Uma nova versão de perfil é aplicada individualmente em Equipe.
+Aplique as migrations 0013 a 0023 antes de iniciar a API atualizada. O cadastro manual usa uma chave UUID por intenção. Os vínculos antigos continuam com as permissões anteriores. Uma nova versão de perfil é aplicada individualmente em Equipe.
 
 Para homologar a interface por projeto, escolha Quadro Kanban em Equipe → Visualização inicial de pedidos neste projeto. Projetos legados abrem na tabela até a ativação. Novos projetos que usam a configuração padrão abrem no quadro. A alternância manual continua disponível. A reversão de aplicação pode manter as migrations aditivas.
 
@@ -41,7 +41,7 @@ O ranking de criador usa `orders.created_by`, inclusive para importações e ped
 
 ### Complemento do inventário operacional
 
-Aplique 0016 e 0017 junto da versão da API. No quadro de Frustrações, cada coluna usa o estado atual do Pulso. Frustrados usa plataforma `frustrado`, Roubos usa plataforma `roubo` ou envio `roubado`, Devolvido com Reverso usa envio `retornado_reverso`, Retornado usa envio `devolvido` e Cancelado Sem Custo usa plataforma `cancelado_sem_custo`. O total conta pedidos únicos. Um mesmo pedido pode contribuir para duas colunas. Reportados e a frustração automática por prazo dependem de definição do gatilho.
+Aplique 0016 e 0017 junto da versão da API. No quadro de Frustrações, cada coluna usa o estado atual do Pulso. Frustrados usa plataforma `frustrado`, Roubos usa plataforma `roubo` ou envio `roubado`, Devolvido com Reverso usa envio `retornado_reverso`, Retornado usa envio `devolvido` e Cancelado Sem Custo usa plataforma `cancelado_sem_custo`. O total conta pedidos únicos. Um mesmo pedido pode contribuir para duas colunas. Reportados reúne pedidos em pré-análise. A rotina de frustração verifica pedidos em aberto que completaram 360 horas desde a primeira entrega confirmada. O registro de pagamento integral ou parcial impede a classificação. O pedido muda de coluna na primeira execução elegível do job.
 
 Os indicadores usam a data de criação do pedido e os filtros do projeto. Enviados reúne os estados atuais coletado, enviado, em trânsito, rota de entrega e entregue (incluindo caixa inteligente). Falha de entrega reúne não entregue e entrega falhou. No ranking, conversão é a quantidade com pagamento pago dividida pelos pedidos do grupo. Frustração é a quantidade com plataforma frustrado dividida pelo mesmo total. Ticket médio divide a soma do valor bruto em centavos pela quantidade de pedidos e arredonda ao centavo. Pós-pago e antecipado usam a modalidade do pedido. As fórmulas são definições do Pulso.
 

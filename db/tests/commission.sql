@@ -125,7 +125,7 @@ do $$ declare o uuid; begin
   assert pg_temp.try(format($q$ select app.register_return(%L,'returned','x') $q$, o)) = '02000', 'outro projeto não enxerga o pedido';
 end $$;
 
--- 8) frustração: dias completos APÓS a entrega > prazo do projeto (10)
+-- 8) frustração: 360 horas a partir da entrega, mesmo em projeto com configuração legada
 do $$ declare o_late uuid; o_edge uuid; o_paid uuid; o_undel uuid; o_part uuid; n int; begin
   perform pg_temp.as_user('00000000-0000-0000-0000-00000000d01a');
   o_late := pg_temp.mk('00000000-0000-0000-0000-0000000d07a2', 5000, 'od1');
@@ -137,8 +137,8 @@ do $$ declare o_late uuid; o_edge uuid; o_paid uuid; o_undel uuid; o_part uuid; 
   perform app.transition_order(o_part,'shipping','sem_status','entregue','2026-11-01T12:00:00Z',null);
   perform app.transition_order(o_part,'payment','sem_status','pendente',now(),null);
   perform app.transition_order(o_part,'payment','pendente','parcial',now(),null);
-  perform app.transition_order(o_late,'shipping','sem_status','entregue','2026-11-01T12:00:00Z',null);   -- 23 dias antes de 24/11
-  perform app.transition_order(o_edge,'shipping','sem_status','entregue','2026-11-14T12:00:00Z',null);   -- exatamente 10 dias: ainda não
+  perform app.transition_order(o_late,'shipping','sem_status','entregue','2026-11-09T12:00:00Z',null);   -- exatamente 360 horas
+  perform app.transition_order(o_edge,'shipping','sem_status','entregue','2026-11-09T12:00:00.001Z',null);   -- falta 1 ms
   perform app.transition_order(o_paid,'shipping','sem_status','entregue','2026-11-01T12:00:00Z',null);
   perform pg_temp.pay(o_paid);
   n := app.mark_overdue('00000000-0000-0000-0000-0000000000d1', '2026-11-24T12:00:00Z');
