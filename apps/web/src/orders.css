@@ -52,6 +52,8 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+.order-card small { color: var(--color-muted); }
+.order-card > span { justify-self: start; }
 .order-detail {
   position: fixed;
   margin: 0 0 0 auto;
