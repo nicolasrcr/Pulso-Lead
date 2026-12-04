@@ -64,6 +64,12 @@ begin
   c := pg_temp.try($q$select app.admin_add_member('00000000-0000-0000-0000-0000000029a1', 'x29@a.test', 'X', 'h', 'project_admin', '{}')$q$);
   if c <> '42501' then raise exception 'project_admin concedeu project_admin: %', c; end if;
 
+  -- 5b. project_admin não rebaixa outro administrador reenviando o e-mail dele (revisão do PR #34)
+  c := pg_temp.try($q$select app.admin_add_member('00000000-0000-0000-0000-0000000029a1', 'org29@a.test', 'Admin Org A', null, 'operator', '{}')$q$);
+  if c <> '42501' then raise exception 'project_admin rebaixou o org_admin: %', c; end if;
+  c := pg_temp.try($q$select app.admin_add_member('00000000-0000-0000-0000-0000000029a1', 'gestor29@a.test', 'Gestor', null, 'operator', '{}')$q$);
+  if c <> '42501' then raise exception 'project_admin rebaixou outro project_admin: %', c; end if;
+
   -- 6. operador não cria ninguém; admin de A não mexe em projeto de B
   perform pg_temp.as_user('00000000-0000-0000-0000-00000000292a');
   c := pg_temp.try($q$select app.admin_add_member('00000000-0000-0000-0000-0000000029a1', 'y29@a.test', 'Y', 'h', 'operator', '{}')$q$);
