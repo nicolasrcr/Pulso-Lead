@@ -27,6 +27,9 @@ export const publicApiUrl = (path: string, base: string | undefined, origin: str
 export function createApiClient(o: ApiOptions) {
   const doFetch = o.fetch ?? fetch;
   let projectId: string | null = null;
+  // Leituras em andamento: ao trocar de projeto elas deixam de interessar e são canceladas de verdade.
+  // Gravações nunca são abortadas: o servidor pode já ter confirmado.
+  const inflightReads = new Set<AbortController>();
 
   async function raw(method: string, path: string, body?: unknown, key?:string): Promise<Response> {
     const headers: Record<string, string> = body === undefined ? {} : { "content-type": "application/json" };
@@ -34,7 +37,12 @@ export function createApiClient(o: ApiOptions) {
     const token = o.store.get();
     if (token) headers.authorization = `Bearer ${token}`;
     if (projectId) headers["x-project-id"] = projectId;
-    const res = await doFetch(`${o.baseUrl}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const ctl = method === "GET" ? new AbortController() : null;
+    if (ctl) inflightReads.add(ctl);
+    let res: Response;
+    try {
+      res = await doFetch(`${o.baseUrl}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), ...(ctl ? { signal: ctl.signal } : {}) });
+    } finally { if (ctl) inflightReads.delete(ctl); }
     if (res.status === 401) { o.store.set(null); o.onUnauthorized?.(); }
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -52,7 +60,10 @@ export function createApiClient(o: ApiOptions) {
     return p ? `?${p}` : "";
   };
   return {
-    selectProject(id: string | null) { projectId = id; },
+    selectProject(id: string | null) {
+      if (id !== projectId) { for (const c of inflightReads) c.abort(); inflightReads.clear(); }
+      projectId = id;
+    },
     get selectedProject() { return projectId; },
     async login(email: string, password: string) {
       const r = await call<{ token: string; expiresAt: string }>("POST", "/v1/auth/login", { email, password });

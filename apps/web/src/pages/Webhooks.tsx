@@ -35,7 +35,7 @@ export function Webhooks({ api, projectId }: PageProps) {
         </form><ActionMsg msg={act.msg} />
       </Card>
       <Card title="Entregas" actions={<Button kind="secondary" onClick={dl.reload}>Atualizar</Button>}>
-        <Table loading={dl.loading} error={dl.error} onRetry={dl.reload} rows={dl.data?.deliveries ?? []} rowKey={(d) => d.id} empty="Nenhuma entrega." cols={[
+        <Table loading={dl.loading} error={dl.error} onRetry={dl.reload} rows={dl.data?.deliveries ?? []} rowKey={(d) => d.id} pageSize={25} empty="Nenhuma entrega." cols={[
           { head: "Quando", cell: (d) => fmtDate(d.createdAt) }, { head: "Evento", cell: (d) => d.event },
           { head: "Status", cell: (d) => <Badge tone={d.status === "delivered" ? "ok" : d.status === "failed" ? "bad" : "warn"}>{humanize(d.status)}</Badge> },
           { head: "HTTP", align: "right", cell: (d) => d.lastStatusCode ?? "-" }, { head: "Tent.", align: "right", cell: (d) => d.attempts }, { head: "Erro", cell: (d) => d.lastError ?? "" },

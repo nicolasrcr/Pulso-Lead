@@ -51,7 +51,7 @@ export function Backoffice({ api }: PageProps) {
         </>}
       </Card>}
       <Card title={org ? "Auditoria da organização" : "Auditoria da plataforma"}>
-        <Table loading={audit.loading} error={audit.error} onRetry={audit.reload} rows={audit.data?.entries ?? []} rowKey={(a) => String(a.id)} empty="Sem registros." cols={[
+        <Table loading={audit.loading} error={audit.error} onRetry={audit.reload} rows={audit.data?.entries ?? []} rowKey={(a) => String(a.id)} pageSize={25} empty="Sem registros." cols={[
           { head: "Quando", cell: (a) => fmtDate(a.at) }, { head: "Ação", cell: (a) => a.action }, { head: "Detalhes", cell: (a) => <code>{JSON.stringify(a.meta)}</code> },
         ]} />
       </Card>

@@ -87,3 +87,40 @@ describe("cliente da API — telas", () => {
     expect(JSON.parse(calls[3]!.init.body as string)).toEqual({ axis: "payment", from: "pendente", to: "pago" });
   });
 });
+
+describe("cancelamento ao trocar de projeto", () => {
+  // fetch que fica pendente até ser abortado
+  const hanging = () => {
+    const signals: AbortSignal[] = [];
+    const f = ((_url: string, init: RequestInit) => new Promise((_res, rej) => {
+      signals.push(init.signal as AbortSignal);
+      init.signal?.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")));
+    })) as unknown as typeof fetch;
+    return { f, signals };
+  };
+  it("leitura em andamento é abortada quando o projeto muda", async () => {
+    const { f, signals } = hanging();
+    const api = createApiClient({ baseUrl: "http://api", fetch: f, store: mem() });
+    api.selectProject("11111111-1111-1111-1111-111111111111");
+    const pending = api.projects();
+    api.selectProject("22222222-2222-2222-2222-222222222222");
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(signals[0]!.aborted).toBe(true);
+  });
+  it("gravação em andamento não é abortada (o servidor pode ter confirmado)", async () => {
+    const { f, signals } = hanging();
+    const api = createApiClient({ baseUrl: "http://api", fetch: f, store: mem() });
+    api.selectProject("11111111-1111-1111-1111-111111111111");
+    void api.refreshDashboard().catch(() => undefined);
+    api.selectProject("22222222-2222-2222-2222-222222222222");
+    expect(signals[0]?.aborted ?? false).toBe(false);
+  });
+  it("escolher o mesmo projeto não cancela nada", async () => {
+    const { f, signals } = hanging();
+    const api = createApiClient({ baseUrl: "http://api", fetch: f, store: mem() });
+    api.selectProject("11111111-1111-1111-1111-111111111111");
+    void api.projects().catch(() => undefined);
+    api.selectProject("11111111-1111-1111-1111-111111111111");
+    expect(signals[0]!.aborted).toBe(false);
+  });
+});

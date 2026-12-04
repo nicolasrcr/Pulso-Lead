@@ -128,3 +128,8 @@
 @media (max-width: 767px) {
   .ui-card-actions { margin-inline-start: 0; }
 }
+
+.ui-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; min-height: 0; text-align: inherit; }
+.ui-sort:hover { color: var(--color-link); }
+.ui-pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.ui-pager > span { margin-right: auto; color: var(--color-muted); font-size: .8125rem; }
