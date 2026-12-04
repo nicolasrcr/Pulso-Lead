@@ -1,4 +1,5 @@
 import { Satisfacao } from "./Satisfacao";
+import { fillEmpty, lookupNote, useCepLookup, useCnpjLookup } from "../lookup";
 import { useEffect, useRef, useState } from "react";
 import { isValidCpf } from "@pulso/domain";
 import { exceptionBuckets,posPagoV1 } from "@pulso/templates";
@@ -360,6 +361,7 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
   const act = useAction();
   const [f, setF] = useState({ scheduledFor:"", externalId:"", complement:"", planId: "", affiliateId: "", name: "", cpf: "", phone: "", email: "", total: "", zip: "", uf: "", city: "", street: "", number: "", district: "" });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const cep = useCepLookup(api, f.zip, (d) => setF((prev) => fillEmpty(prev, { uf: d.uf, city: d.city, street: d.street, district: d.district })));
   const [cpfChecked,setCpfChecked]=useState("");
   const [product,setProduct]=useState("");
   const [afterPay,setAfterPay]=useState(true);
@@ -389,7 +391,7 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
         <div><Button type="button" kind="secondary" disabled={!f.cpf} onClick={()=>setCpfChecked(f.cpf)}>Validar CPF</Button>{cpfChecked===f.cpf && !!cpfChecked && <Notice kind={isValidCpf(f.cpf)?"ok":"error"}>{isValidCpf(f.cpf)?"Dígitos do CPF válidos.":"CPF inválido."}</Notice>}</div>
         <Field label="Telefone"><Input value={f.phone} onChange={set("phone")} inputMode="tel" /></Field>
         <Field label="E-mail"><Input type="email" value={f.email} onChange={set("email")} /></Field>
-        <h3 className="form-section">Endereço</h3><Field label="CEP"><Input value={f.zip} onChange={set("zip")} /></Field><Field label="UF"><Input maxLength={2} value={f.uf} onChange={set("uf")} /></Field>
+        <h3 className="form-section">Endereço</h3><Field label="CEP" {...lookupNote(cep, "CEP")}><Input value={f.zip} onChange={set("zip")} inputMode="numeric" autoComplete="postal-code" aria-busy={cep.status === "loading"} /></Field><Field label="UF"><Input maxLength={2} value={f.uf} onChange={set("uf")} /></Field>
         <Field label="Cidade"><Input value={f.city} onChange={set("city")} /></Field><Field label="Rua"><Input value={f.street} onChange={set("street")} /></Field>
         <Field label="Número"><Input value={f.number} onChange={set("number")} /></Field><Field label="Complemento"><Input value={f.complement} onChange={set("complement")}/></Field><Field label="Bairro"><Input value={f.district} onChange={set("district")} /></Field>
       </div>
@@ -458,6 +460,11 @@ function Shipment({ api, id, onDone }: { api: PageProps["api"]; id: string; onDo
   const [code, setCode] = useState("");
   const [f, setF] = useState({ weight: "", l: "", w: "", h: "", nfNumber: "", nfSeries: "1", nfKey: "", nfDate: "", nfTax: "", type: "nfe", cteKey: "", ncm: "" });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const [emitente, setEmitente] = useState<{ name: string; active: boolean; status: string } | null>(null);
+  const emit = useCnpjLookup(api, f.nfTax, (d) => setEmitente({ name: d.tradeName || d.legalName, active: d.active, status: d.status }));
+  const emitNote = emit.status === "ok" && emitente
+    ? (emitente.active ? { hint: `${emitente.name} · CNPJ ativo` } : { error: `${emitente.name} · situação na Receita: ${emitente.status || "não ativa"}` })
+    : lookupNote(emit, "CNPJ");
   const issuedAt = parseBrDateTimeLocal(f.nfDate);
   const grams = Math.round(Number(f.weight.replace(",", ".")) * 1000);
   const key = (v: string) => /^\d{44}$/.test(v);
@@ -486,7 +493,7 @@ function Shipment({ api, id, onDone }: { api: PageProps["api"]; id: string; onDo
             {f.type !== "dc" && <Field label="Chave (44 dígitos)"><Input value={f.nfKey} onChange={set("nfKey")} inputMode="numeric" aria-invalid={f.nfKey !== "" && !key(f.nfKey)} /></Field>}
             {f.type === "cte" && <Field label="Chave do CT-e"><Input value={f.cteKey} onChange={set("cteKey")} inputMode="numeric" /></Field>}
             <Field label="Emissão"><Input type="datetime-local" value={f.nfDate} onChange={set("nfDate")} /></Field>
-            {fiscal && <Field label="CNPJ do emitente"><Input value={f.nfTax} onChange={set("nfTax")} inputMode="numeric" /></Field>}
+            {fiscal && <Field label="CNPJ do emitente" {...emitNote}><Input value={f.nfTax} onChange={set("nfTax")} inputMode="numeric" aria-busy={emit.status === "loading"} /></Field>}
             {f.type === "dce" && <Field label="NCM (para emitir DC-e)"><Input value={f.ncm} onChange={set("ncm")} inputMode="numeric" maxLength={8} /></Field>}
           </div>
           {f.type === "dce" && <Button type="button" kind="secondary" disabled={act.busy || !/^\d{8}$/.test(f.ncm)} onClick={() => act.run(async () => { const r = await api.applyDce(id, f.ncm); setF((v) => ({ ...v, nfKey: r.accessKey })); return r; }, "DC-e emitida.")}>Emitir DC-e pela J&T</Button>}

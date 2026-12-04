@@ -36,6 +36,10 @@ export interface Dashboard {
 /** Endereço externo de uma rota da API: a base configurada (Edge Function) ou, sem ela, a própria origem. */
 export const publicApiUrl = (path: string, base: string | undefined, origin: string) => `${base || origin}${path}`;
 
+export interface CepInfo { cep: string; uf: string; city: string; district: string; street: string }
+export interface CnpjInfo { cnpj: string; legalName: string; tradeName: string; status: string; active: boolean; zip: string; uf: string; city: string; district: string; street: string; number: string; complement: string; phone: string }
+export interface Lookup<T> { data: T; source: string; cached: boolean; stale: boolean }
+
 export function createApiClient(o: ApiOptions) {
   const doFetch = o.fetch ?? fetch;
   let projectId: string | null = null;
@@ -96,6 +100,8 @@ export function createApiClient(o: ApiOptions) {
     kanban: (filters:Record<string,string>={}) => call<{ total:number; buckets: { key: string; label: string; count: number }[] }>(filters.search?"POST":"GET",filters.search?"/v1/kanban/search":"/v1/kanban"+q(filters),filters.search?filters:undefined),
     volume: () => call<VolumeStatus>("GET", "/v1/volume"),
     createProject: (organizationId: string, name: string) => call<{ id: string }>("POST", "/v1/projects", { organizationId, name }),
+    lookupCep: (cep: string) => call<Lookup<CepInfo>>("GET", `/v1/lookup/cep/${encodeURIComponent(cep)}`),
+    lookupCnpj: (cnpj: string) => call<Lookup<CnpjInfo>>("GET", `/v1/lookup/cnpj/${encodeURIComponent(cnpj)}`),
 
     // Download autenticado (CSV): o navegador não envia o Bearer em <a href>, então buscamos o texto e geramos o arquivo no cliente.
     async downloadOrders(filters:Record<string,string>){

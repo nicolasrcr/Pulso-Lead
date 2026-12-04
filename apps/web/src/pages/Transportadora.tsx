@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ActionMsg, Badge, Button, Card, Field, Input, Notice, Select, Table, useAction, useLoad } from "../ui";
 import { JtBadge } from "../jt";
 import type { PageProps } from "./types";
+import { fillEmpty, lookupNote, useCepLookup, useCnpjLookup } from "../lookup";
 
 const empty = { customerCode: "", password: "", apiAccount: "", privateKey: "", env: "homolog", isDefault: true,
   name: "", company: "", postCode: "", taxNumber: "", phone: "", prov: "", city: "", area: "", street: "", streetNumber: "" };
@@ -11,8 +12,16 @@ export function Transportadora({ api, projectId }: PageProps) {
   const act = useAction();
   const [f, setF] = useState(empty);
   const set = (k: keyof typeof empty) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  // CNPJ do remetente preenche empresa, telefone e endereço; o CEP completa o que faltar. Só campos vazios.
+  const [inactive, setInactive] = useState<string | null>(null);
+  const cnpj = useCnpjLookup(api, f.taxNumber, (d) => {
+    setInactive(d.active ? null : d.status || "não ativa");
+    setF((p) => fillEmpty(p, { company: d.tradeName || d.legalName, phone: d.phone, postCode: d.zip, prov: d.uf, city: d.city, area: d.district, street: d.street, streetNumber: d.number }));
+  });
+  const cep = useCepLookup(api, f.postCode, (d) => setF((p) => fillEmpty(p, { prov: d.uf, city: d.city, area: d.district, street: d.street })));
+  const note = (k: keyof typeof empty) => k === "taxNumber" ? (cnpj.status === "ok" && inactive ? { error: `Situação na Receita: ${inactive}` } : lookupNote(cnpj, "CNPJ")) : k === "postCode" ? lookupNote(cep, "CEP") : {};
   const ok = Object.entries(f).every(([k, v]) => k === "isDefault" || String(v).trim() !== "") && /^\d{8}$/.test(f.postCode.replace(/\D/g, ""));
-  const text = (k: keyof typeof empty, label: string, extra?: object) => <Field label={label}><Input value={String(f[k])} onChange={set(k)} {...extra} /></Field>;
+  const text = (k: keyof typeof empty, label: string, extra?: object) => <Field label={label} {...note(k)}><Input value={String(f[k])} onChange={set(k)} {...extra} /></Field>;
   return (
     <div>
       <Card title="Transportadoras">
@@ -30,7 +39,7 @@ export function Transportadora({ api, projectId }: PageProps) {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: "var(--space-3)" }}>
             {text("customerCode", "Customer code")}{text("password", "Senha", { type: "password", autoComplete: "off" })}{text("apiAccount", "API account")}{text("privateKey", "Private key", { type: "password", autoComplete: "off" })}
             <Field label="Ambiente"><Select value={f.env} onChange={set("env")}><option value="homolog">Homologação</option><option value="production">Produção</option></Select></Field>
-            {text("name", "Nome do remetente")}{text("company", "Empresa")}{text("taxNumber", "CNPJ")}{text("phone", "Telefone")}{text("postCode", "CEP")}{text("prov", "UF", { maxLength: 2 })}{text("city", "Cidade")}{text("area", "Bairro")}{text("street", "Rua")}{text("streetNumber", "Número")}
+            {text("taxNumber", "CNPJ", { inputMode: "numeric" })}{text("name", "Nome do remetente")}{text("company", "Empresa")}{text("phone", "Telefone")}{text("postCode", "CEP", { inputMode: "numeric" })}{text("prov", "UF", { maxLength: 2 })}{text("city", "Cidade")}{text("area", "Bairro")}{text("street", "Rua")}{text("streetNumber", "Número")}
           </div>
           <label><input type="checkbox" checked={f.isDefault} onChange={(e) => setF({ ...f, isDefault: e.target.checked })} /> Definir como padrão</label>
           <div><Button type="submit" disabled={act.busy || !ok}>Salvar conta</Button></div>

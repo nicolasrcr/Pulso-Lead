@@ -16,6 +16,7 @@ import { registerCommissionRoutes } from "./routes/commission.ts";
 import { registerDashboardRoutes } from "./routes/dashboard.ts";
 import { registerLeadRoutes } from "./routes/leads.ts";
 import { registerSatisfactionRoutes } from "./routes/satisfaction.ts";
+import { registerLookupRoutes, type LookupDeps } from "./routes/lookup.ts";
 import { registerOrderRoutes } from "./routes/orders.ts";
 import { makeCpfVault } from "./auth/cpf-vault.ts";
 import { registerWebhookRoutes } from "./routes/webhooks.ts";
@@ -35,7 +36,7 @@ declare module "fastify" {
   interface FastifyRequest { userId?: string; projectId?: string }
 }
 
-export interface AppDeps { pool?: pg.Pool; cpfKey?: string; rateLimit?: { authPerMin: number; publicPerMin: number }; systemUserId?: string; carriers?: CarrierFactory; labelBaseUrl?: string; reporter?: ErrorReporter; approvedProviders?:string[]; corsOrigins?: string[] }
+export interface AppDeps { pool?: pg.Pool; cpfKey?: string; rateLimit?: { authPerMin: number; publicPerMin: number }; systemUserId?: string; carriers?: CarrierFactory; labelBaseUrl?: string; reporter?: ErrorReporter; approvedProviders?:string[]; corsOrigins?: string[]; lookup?: LookupDeps }
 
 export function buildApp(deps: AppDeps = {}): FastifyInstance {
   const app = Fastify({ logger: false, maxParamLength: 256, genReqId: () => newRequestId() });
@@ -116,6 +117,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     registerConnectorRoutes(app, pool, authenticate, { box: integrationBox, vault, carriers, approvedProviders:deps.approvedProviders, systemUserId: deps.systemUserId });
     registerCarrierHookRoutes(app, pool, authenticate, { box: integrationBox, carriers, systemUserId: deps.systemUserId });
     registerOrderRoutes(app, pool, authenticate, makeCpfVault(deps.cpfKey ?? ""));
+    registerLookupRoutes(app, pool, authenticate, deps.lookup);
   }
   return app;
 }
