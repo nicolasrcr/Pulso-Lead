@@ -35,4 +35,17 @@ describe("Edge Function api — adaptador Request/Response", () => {
     const h = makeEdgeHandler(app, { cronSecret: "curto", jobs: async () => {} });
     expect((await h(new Request("https://x/api/sync", { method: "POST" }))).status).toBe(404);
   });
+  it("entrega o corpo mesmo quando o runtime não preenche rawPayload (Edge Runtime)", async () => {
+    const orig = app.inject.bind(app);
+    (app as any).inject = async (o: any) => { const r = await orig(o); return Object.assign(r, { rawPayload: Buffer.alloc(0) }); };
+    try {
+      const r = await req("/api/health");
+      expect(r.status).toBe(200);
+      expect(await r.json()).toEqual({ status: "ok" });
+    } finally { (app as any).inject = orig; }
+  });
+  it("não aceita o cabeçalho de captura vindo do cliente", async () => {
+    const r = await req("/api/health", { headers: { "x-pulso-edge-capture": "forjado" } });
+    expect(await r.json()).toEqual({ status: "ok" });
+  });
 });
