@@ -6,6 +6,21 @@ export const orderJoins = `from orders o join order_status s on s.order_id=o.id
   left join customers c on c.id=o.customer_id left join product_plans pl on pl.id=o.plan_id
   left join products pr on pr.id=pl.product_id left join carrier_accounts ca on ca.id=o.carrier_account_id`;
 
+/**
+ * Só os joins que o filtro realmente usa. São todos N:1 por chave primária, então omitir um que ninguém lê
+ * não muda a contagem e poupa o trabalho de resolver tabelas que a consulta não olha (contagem do Kanban).
+ * Detecta pelo alias no texto do WHERE; os valores do usuário vão em parâmetros e nunca entram nesse texto.
+ */
+export function orderJoinsFor(where: string): string {
+  const uses = (alias: string) => new RegExp(`(?<![\\w.])${alias}\\.`).test(where);
+  const pr = uses("pr"), pl = pr || uses("pl");
+  return `from orders o join order_status s on s.order_id=o.id`
+    + (uses("c") ? ` left join customers c on c.id=o.customer_id` : "")
+    + (pl ? ` left join product_plans pl on pl.id=o.plan_id` : "")
+    + (pr ? ` left join products pr on pr.id=pl.product_id` : "")
+    + (uses("ca") ? ` left join carrier_accounts ca on ca.id=o.carrier_account_id` : "");
+}
+
 export function civilDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^[1-9]\d{3}-\d\d-\d\d$/.test(value)) return false;
   const date = new Date(value + "T00:00:00Z");

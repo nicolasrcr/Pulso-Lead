@@ -1,9 +1,10 @@
 import { cloneElement, isValidElement, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { errorText } from "./errors";
+import { nextSort, pageSlice, sortRows, type SortState } from "./table-model";
 
 export const box: CSSProperties = { background: "var(--color-surface)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", padding: "var(--space-4)" };
-export function Button({ kind = "primary", className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "danger" }) {
-  return <button {...props} className={className ? `ui-button ${className}` : "ui-button"} data-kind={kind} />;
+export function Button({ kind = "primary", className, busy, disabled, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "danger"; busy?: boolean }) {
+  return <button {...props} disabled={disabled || busy} aria-busy={busy || undefined} className={className ? `ui-button ${className}` : "ui-button"} data-kind={kind} />;
 }
 /** Rótulo + campo. `error` e `hint` ficam ligados ao campo por aria-describedby; `error` marca aria-invalid. */
 export function Field({ label, children, error, hint }: { label: string; children: ReactNode; error?: string | null; hint?: string }) {
@@ -39,18 +40,34 @@ export function Notice({ kind = "info", children }: { kind?: "info" | "error" | 
 export function Badge({ children, tone = "muted" }: { children: ReactNode; tone?: "muted" | "ok" | "warn" | "bad" }) {
   return <span className="ui-badge" data-tone={tone}>{children}</span>;
 }
-type TableCol<T> = { head: string; cell: (r: T) => ReactNode; align?: "right" };
-/** Tabela com os quatro estados: carregando (esqueleto), erro (com retry), vazio (com ação) e dados. */
-export function Table<T>({ rows, cols, empty = "Nada por aqui ainda.", emptyAction, rowKey, loading, error, onRetry }: {
+type TableCol<T> = { head: string; cell: (r: T) => ReactNode; align?: "right"; sort?: (a: T, b: T) => number };
+/** Comparadores prontos para `sort`. Valores ausentes (null/undefined) vão para o fim em ordem ascendente. */
+export const byText = <T,>(f: (r: T) => string | null | undefined) => (a: T, b: T) => (f(a) ?? "").localeCompare(f(b) ?? "", "pt-BR", { numeric: true, sensitivity: "base" });
+export const byNum = <T,>(f: (r: T) => number | null | undefined) => (a: T, b: T) => (f(a) ?? Infinity) - (f(b) ?? Infinity);
+
+/** Tabela com os quatro estados: carregando (esqueleto), erro (com retry), vazio (com ação) e dados. Ordenação e paginação são opt-in. */
+export function Table<T>({ rows, cols, empty = "Nada por aqui ainda.", emptyAction, rowKey, loading, error, onRetry, pageSize }: {
   rows: T[]; cols: TableCol<T>[]; empty?: string; emptyAction?: ReactNode; rowKey: (r: T) => string;
-  loading?: boolean; error?: string | null; onRetry?: () => void;
+  loading?: boolean; error?: string | null; onRetry?: () => void; pageSize?: number;
 }) {
+  const [sort, setSort] = useState<SortState>({ col: null, dir: "asc" });
+  const [page, setPage] = useState(0);
   if (error && !rows.length) return (
     <div>
       <Notice kind="error">{error}</Notice>
       {onRetry && <Button kind="secondary" onClick={onRetry}>Tentar de novo</Button>}
     </div>
   );
+  const head = (c: TableCol<T>) => {
+    const active = sort.col === c.head;
+    return (
+      <th key={c.head} scope="col" data-align={c.align} aria-sort={c.sort ? (active ? (sort.dir === "asc" ? "ascending" : "descending") : "none") : undefined}>
+        {c.sort
+          ? <button type="button" className="ui-sort" onClick={() => { setSort(nextSort(sort, c.head)); setPage(0); }}>{c.head}<span aria-hidden="true">{active ? (sort.dir === "asc" ? " ▲" : " ▼") : ""}</span></button>
+          : c.head}
+      </th>
+    );
+  };
   if (loading && !rows.length) return (
     <div className="ui-table-scroll" aria-busy="true">
       <table className="ui-table">
@@ -60,12 +77,23 @@ export function Table<T>({ rows, cols, empty = "Nada por aqui ainda.", emptyActi
     </div>
   );
   if (!rows.length) return <div><Notice>{empty}</Notice>{emptyAction}</div>;
+  const sorted = sortRows(rows, cols.find((c) => c.head === sort.col)?.sort ?? null, sort.dir);
+  const pg = pageSlice(sorted, page, pageSize);
   return (
-    <div className="ui-table-scroll">
-      <table className="ui-table">
-        <thead><tr>{cols.map((c) => <th key={c.head} scope="col" data-align={c.align}>{c.head}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => <tr key={rowKey(r)}>{cols.map((c) => <td key={c.head} data-align={c.align}>{c.cell(r)}</td>)}</tr>)}</tbody>
-      </table>
+    <div>
+      <div className="ui-table-scroll">
+        <table className="ui-table">
+          <thead><tr>{cols.map(head)}</tr></thead>
+          <tbody>{pg.items.map((r) => <tr key={rowKey(r)}>{cols.map((c) => <td key={c.head} data-align={c.align}>{c.cell(r)}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+      {pageSize && pg.pages > 1 && (
+        <nav className="ui-pager" aria-label="Paginação da tabela">
+          <span role="status">{`${pg.from} a ${pg.to} de ${pg.total}`}</span>
+          <Button kind="secondary" disabled={pg.page === 0} onClick={() => setPage(pg.page - 1)}>Anterior</Button>
+          <Button kind="secondary" disabled={pg.page >= pg.pages - 1} onClick={() => setPage(pg.page + 1)}>Próxima</Button>
+        </nav>
+      )}
     </div>
   );
 }

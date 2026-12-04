@@ -1,7 +1,7 @@
 type FilterRoute = {Querystring:Record<string,string>;Body:Record<string,string>};
 import { audit } from "../audit.ts";
 import { createHash } from "node:crypto";
-import { civilDate, orderJoins, orderQuery, presets } from "../order-query.ts";
+import { civilDate, orderJoins, orderJoinsFor, orderQuery, presets } from "../order-query.ts";
 import type { FastifyInstance, preHandlerAsyncHookHandler } from "fastify";
 import type pg from "pg";
 import { toCsv, can, isValidCpf, maskCpf, maskPhone, normalizePhone } from "@pulso/domain";
@@ -250,7 +250,7 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
       const rows = (
         await c.query(
           `select s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, count(*)::int as n
-           ${orderJoins} where ${filter.where} group by 1,2,3`,
+           ${orderJoinsFor(filter.where)} where ${filter.where} group by 1,2,3`,
           filter.params,
         )
       ).rows as { platform: string; shipping: string; payment: string; n: number }[];

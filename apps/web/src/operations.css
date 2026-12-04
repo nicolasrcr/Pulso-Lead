@@ -23,6 +23,7 @@
 }
 .ui-button:hover:not(:disabled) { filter: brightness(.94); }
 .ui-button:disabled { opacity: .6; cursor: default; }
+.ui-button[aria-busy="true"] { cursor: progress; }
 
 .ui-field { display: block; min-width: 0; margin-bottom: var(--space-3); }
 .ui-field > span {
@@ -128,3 +129,18 @@
 @media (max-width: 767px) {
   .ui-card-actions { margin-inline-start: 0; }
 }
+
+.ui-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; min-height: 0; text-align: inherit; }
+.ui-sort:hover { color: var(--color-link); }
+.ui-pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.ui-pager > span { margin-right: auto; color: var(--color-muted); font-size: .8125rem; }
+
+/* Celular: o seletor de projeto fica visível mesmo com o menu fechado. */
+.project-switch { width: 100%; margin-bottom: var(--space-2); }
+@media (max-width: 767px) {
+  .side-body:not(.open) { display: block; padding-top: var(--space-2); }
+  .side-body:not(.open) > :not(.project-switch) { display: none; }
+}
+
+.side-head .brand { margin: 0; font-size: 1.16rem; font-weight: 700; letter-spacing: -.04em; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

@@ -24,7 +24,7 @@
   padding: var(--space-3);
   width: min(18rem, 75vw);
   flex-shrink: 0;
-  max-height: 70vh;
+  max-height: 70dvh;
   overflow: auto;
 }
 .orders-board h3 {
@@ -108,3 +108,8 @@ form.order-tools .ui-field { min-width: 0; margin-bottom: 0; }
 form.order-tools { align-items: end; }
 form.order-tools .ui-field { flex: 1 1 17rem; }
 .order-card:hover { border-color: var(--color-link); }
+
+@media (max-width: 767px) {
+  .orders-board { scroll-snap-type: x mandatory; }
+  .orders-board section { width: 85vw; max-height: none; overflow: visible; scroll-snap-align: start; }
+}

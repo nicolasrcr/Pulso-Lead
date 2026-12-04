@@ -75,3 +75,38 @@ describe("Login", () => {
     expect(renderToString(<Login api={api} onDone={() => {}} />)).not.toContain("Mínimo de 10 caracteres.");
   });
 });
+
+describe("Table: ordenação e paginação", () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({ n: `item ${String(i).padStart(2, "0")}` }));
+  const sortable = [{ head: "Nome", cell: (r: { n: string }) => r.n, sort: (a: { n: string }, b: { n: string }) => a.n.localeCompare(b.n) }];
+  it("coluna ordenável vira botão e começa sem ordem", () => {
+    const html = renderToString(<Table rows={rows} cols={sortable} rowKey={rowKey} />);
+    expect(html).toContain('aria-sort="none"');
+    expect(html).toContain('class="ui-sort"');
+  });
+  it("coluna sem sort continua cabeçalho simples", () => {
+    expect(renderToString(<Table rows={rows} cols={cols} rowKey={rowKey} />)).not.toContain("aria-sort");
+  });
+  it("pageSize mostra só a primeira página e o contador", () => {
+    const html = renderToString(<Table rows={rows} cols={cols} rowKey={rowKey} pageSize={5} />);
+    expect(html).toContain("item 04");
+    expect(html).not.toContain("item 05");
+    expect(html).toContain("1 a 5 de 12");
+    expect(html).toContain("Próxima");
+  });
+  it("lista que cabe numa página não mostra paginação", () => {
+    expect(renderToString(<Table rows={rows} cols={cols} rowKey={rowKey} pageSize={50} />)).not.toContain("Paginação");
+  });
+});
+
+describe("Button ocupado", () => {
+  it("busy desabilita e anuncia aria-busy; sem busy fica normal", async () => {
+    const { Button } = await import("../src/ui");
+    const on = renderToString(<Button busy>Salvar</Button>);
+    expect(on).toContain("disabled");
+    expect(on).toContain('aria-busy="true"');
+    const off = renderToString(<Button>Salvar</Button>);
+    expect(off).not.toContain("aria-busy");
+    expect(off).not.toContain("disabled");
+  });
+});

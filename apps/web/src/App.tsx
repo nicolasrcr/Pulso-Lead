@@ -46,7 +46,7 @@ export function Login({ api, onDone }: { api: ApiClient; onDone: () => void }) {
               { stage: "Em transporte", id: "1038", name: "Bruno Lima", value: "R$ 189,00", status: "Em trânsito" },
               { stage: "Entregues", id: "1025", name: "Lia Alves", value: "R$ 149,00", status: "Pago" },
             ].map(order => <section key={order.id} className="landing-column">
-              <h3>{order.stage}</h3>
+              <h2>{order.stage}</h2>
               <div className="landing-order"><small>#{order.id}</small><strong>{order.name}</strong>
                 <span>{order.value}</span><small className="landing-status">{order.status}</small></div>
             </section>)}
@@ -79,7 +79,7 @@ export function Login({ api, onDone }: { api: ApiClient; onDone: () => void }) {
             <Field label="Senha" hint={mode === "register" ? "Mínimo de 10 caracteres." : undefined} error={fieldError?.field === "password" ? fieldError.text : null}><Input type="password" value={f.password} onChange={set("password")} required minLength={mode === "register" ? 10 : undefined} maxLength={200} autoComplete={mode === "login" ? "current-password" : "new-password"} /></Field>
             {error && <p role="alert" style={{ color: "var(--color-danger)" }}>{error}</p>}
             <div className="landing-auth-actions">
-              <Button type="submit" disabled={busy}>{mode === "login" ? "Entrar" : "Criar conta"}</Button>{" "}
+              <Button type="submit" busy={busy}>{mode === "login" ? "Entrar" : "Criar conta"}</Button>{" "}
               <Button type="button" kind="secondary" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null); setFieldError(null); }}>{mode === "login" ? "Criar conta" : "Já tenho conta"}</Button>
             </div>
           </form>
@@ -148,11 +148,11 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
     <div className="shell">
       <nav aria-label="Principal" className="side">
         <div className="side-head">
-          <h2>Pulso-Lead</h2>
+          <p className="brand">Pulso-Lead</p>
           <Button type="button" kind="secondary" className="menu-toggle" aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>Menu</Button>
         </div>
         <div id="menu" className={menu ? "side-body open" : "side-body"}>
-        {me.projects.length > 0 && <select aria-label="Projeto" value={projectId} onChange={(e) => { history.replaceState(null,"",location.pathname+location.hash); sessionStorage.setItem("pulso.project",e.target.value); setProjectId(e.target.value); api.selectProject(e.target.value); }} style={{ width: "100%", marginBottom: "var(--space-3)",borderInlineStart:"5px solid "+(me.projects.find(p=>p.id===projectId)?.identity?.color??"var(--color-brand)") }}>
+        {me.projects.length > 0 && <select className="project-switch" aria-label="Projeto" value={projectId} onChange={(e) => { history.replaceState(null,"",location.pathname+location.hash); sessionStorage.setItem("pulso.project",e.target.value); setProjectId(e.target.value); api.selectProject(e.target.value); }} style={{ width: "100%", marginBottom: "var(--space-3)",borderInlineStart:"5px solid "+(me.projects.find(p=>p.id===projectId)?.identity?.color??"var(--color-brand)") }}>
           {me.projects.map((p) => <option key={p.id} value={p.id}>{p.identity?.name??p.name}</option>)}</select>}
         <div className="side-links">
           {pages.map((p) => <button key={p.key} type="button" onClick={() => go(p.key)} aria-current={p.key === current ? "page" : undefined}>{p.label}{p.key==="avisos" && urgent>0 && " · "+urgent+" urgente(s)"}</button>)}
@@ -165,6 +165,7 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
         </div>
       </nav>
       <main className="content">
+        {current && <h1 className="sr-only">{pages.find((p) => p.key === current)?.label}</h1>}
         {!projectId && !me.user.platformAdmin && <Notice>Você ainda não tem acesso a nenhum projeto. Aguarde a aprovação do administrador.</Notice>}
         {Page && (projectId || current === "backoffice") ? <Suspense fallback={<p role="status">Carregando…</p>}>{current==="painel"?<Painel key={projectId} api={api} projectId={projectId} caps={caps} onReport={q=>{
           history.replaceState(null,"",location.pathname+"?"+new URLSearchParams(q)+"#pedidos");setPage("pedidos");

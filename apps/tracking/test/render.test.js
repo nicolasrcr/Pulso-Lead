@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import worker, { renderPage, safeColor, statusLabel } from "../src/worker.js";
+import worker, { accentColors, renderPage, safeColor, statusLabel } from "../src/worker.js";
 
 const data = { trackingCode: "JT123", status: "em_transito", delivered: false, carrier: "Enviado via J&T Express",
   history: [{ status: "coletado", at: "2026-11-01T13:00:00Z" }, { status: "em_transito", at: "2026-11-02T10:00:00Z" }] };
@@ -48,5 +48,29 @@ describe("página pública de rastreio", () => {
     expect(r.headers.get("x-robots-tag")).toContain("noindex");
     expect(r.headers.get("cache-control")).toContain("max-age=60");
     expect(await r.text()).toContain("Minha Loja");
+  });
+});
+
+describe("cor da marca com contraste mínimo (3:1 para elementos de interface)", () => {
+  it("cor média passa nos dois temas e é mantida", () => {
+    expect(accentColors("#1A73E8")).toEqual({ light: "#1A73E8", dark: "#1A73E8" });
+  });
+  it("cor clara demais para o fundo branco cai para o token no tema claro, mas serve no escuro", () => {
+    const a = accentColors("#FFEB3B");
+    expect(a.light).toBe("#4338CA");
+    expect(a.dark).toBe("#FFEB3B");
+  });
+  it("cor escura demais para o fundo escuro cai para o token no tema escuro, mas serve no claro", () => {
+    const a = accentColors("#0B1F3A");
+    expect(a.light).toBe("#0B1F3A");
+    expect(a.dark).toBe("#A5B4FC");
+  });
+  it("valor inválido usa os tokens nos dois temas", () => {
+    expect(accentColors("vermelho")).toEqual({ light: "#4338CA", dark: "#A5B4FC" });
+  });
+  it("a página usa a variável --accent, não a cor crua", () => {
+    const html = renderPage({ status: "enviado", trackingCode: "X1", history: [{ status: "enviado", at: "2026-12-01T12:00:00Z" }] }, { color: "#FFEB3B" });
+    expect(html).toContain("--accent:#4338CA");
+    expect(html).toContain("var(--accent)");
   });
 });

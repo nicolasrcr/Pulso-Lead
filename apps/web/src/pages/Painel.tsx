@@ -23,7 +23,7 @@ export function Painel({ api, projectId, caps,onReport }: { api: ApiClient; proj
       {vmsg && <Notice kind={vmsg.level === "danger" ? "error" : "info"}>{vmsg.text}</Notice>}
       {dash.error && <Notice kind="error">{dash.error}</Notice>}
       {d?.anyStale && <Notice kind="error">Alguns números estão desatualizados.{" "}
-        {caps.includes("dashboard.full") && <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => { await api.refreshDashboard(); dash.reload(); })}>Atualizar agora</Button>}</Notice>}
+        {caps.includes("dashboard.full") && <Button kind="secondary" busy={act.busy} onClick={() => act.run(async () => { await api.refreshDashboard(); dash.reload(); })}>Atualizar agora</Button>}</Notice>}
       <ActionMsg msg={act.msg} />
       {d && (
         <>

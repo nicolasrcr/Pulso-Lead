@@ -26,7 +26,7 @@
 .landing-preview figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; background: var(--color-surface); border: 1px solid var(--line); border-radius: 10px 10px 0 0; padding: 1rem; }
 .landing-preview figcaption small, .landing-order small { color: var(--quiet); }
 .landing-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--color-background); border: 1px solid var(--line); border-top: none; border-radius: 0 0 10px 10px; gap: .5rem; padding: .8rem .7rem 2rem; }
-.landing-column h3 { margin: 0 0 .65rem; font-size: .75rem; }
+.landing-column h2 { margin: 0 0 .65rem; font-size: .75rem; }
 .landing-order { font-variant-numeric: tabular-nums; display: grid; padding: .7rem; gap: .4rem; background: var(--color-surface); border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: .82rem; }
 .landing-order .landing-status { color: var(--color-link); border-top: 1px solid var(--line); padding-top: .45rem; }
 .landing-lower { display: grid; grid-template-columns: 1.12fr 1fr; gap: clamp(3rem, 10vw, 10rem); border-top: 1px solid var(--line); padding-block: 3rem 5rem; }
@@ -53,6 +53,6 @@
 @media (max-width: 470px) {
   .landing-preview { padding: .65rem; }
   .landing-board { gap: .32rem; padding-inline: .35rem; }
-  .landing-column h3 { font-size: .69rem; }
+  .landing-column h2 { font-size: .69rem; }
   .landing-order { padding: .45rem; }
 }

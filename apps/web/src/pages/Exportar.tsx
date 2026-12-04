@@ -13,7 +13,7 @@ export function Exportar({ api }: PageProps) {
     <Card title="Exportar">
       <Notice>Os arquivos respeitam o seu acesso e não incluem CPF.</Notice>
       <ActionMsg msg={act.msg} />
-      {FILES.map((f) => <p key={f.path}><Button disabled={act.busy} onClick={() => act.run(async () => { const r = await api.download(f.path); saveTextFile(r.filename, r.text); }, "Download iniciado.")}>Baixar {f.title}</Button> {f.note}</p>)}
+      {FILES.map((f) => <p key={f.path}><Button busy={act.busy} onClick={() => act.run(async () => { const r = await api.download(f.path); saveTextFile(r.filename, r.text); }, "Download iniciado.")}>Baixar {f.title}</Button> {f.note}</p>)}
     </Card>
   );
 }

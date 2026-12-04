@@ -72,7 +72,7 @@ export function Avisos({ api, projectId, me }: PageProps) {
               onChange={(e) => setDraft({ ...draft, urgent: e.target.checked })}
             />
           </Field>
-          <Button disabled={act.busy}>Publicar para este projeto</Button>
+          <Button busy={act.busy}>Publicar para este projeto</Button>
         </form>
       )}
       <Field label="Pesquisar avisos">

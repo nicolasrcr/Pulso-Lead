@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ActionMsg, Badge, Button, Card, Field, fmtDate, humanize, Input, Notice, Select, Table, useAction, useLoad } from "../ui";
+import { ActionMsg, Badge, Button, Card, Field, fmtDate, humanize, Input, Notice, Select, Table, byNum, byText, useAction, useLoad } from "../ui";
 import type { PageProps } from "./types";
 
 export function Estoque({ api, projectId, caps }: PageProps) {
@@ -18,9 +18,9 @@ export function Estoque({ api, projectId, caps }: PageProps) {
       {list.error && <Notice kind="error">{list.error}</Notice>}
       <Card title="Estoque">
         <Field label="Buscar por código ou nome"><Input value={search} onChange={e=>setSearch(e.target.value)} /></Field>
-        <Table rows={items.filter(i=>(i.sku+" "+i.name).toLowerCase().includes(search.trim().toLowerCase()))} rowKey={(s) => s.id} empty="Nenhum item." cols={[
-          { head: "SKU", cell: (s) => s.sku }, { head: "Item", cell: (s) => <button onClick={() => setSel(s.id)} style={{ all: "unset", cursor: "pointer", color: "var(--color-brand)" }}>{s.name}</button> },
-          { head: "Saldo", align: "right", cell: (s) => s.quantity }, { head: "Mínimo", align: "right", cell: (s) => s.minQuantity },
+        <Table rows={items.filter(i=>(i.sku+" "+i.name).toLowerCase().includes(search.trim().toLowerCase()))} rowKey={(s) => s.id} pageSize={25} empty="Nenhum item." cols={[
+          { head: "SKU", sort: byText((s) => s.sku), cell: (s) => s.sku }, { head: "Item", sort: byText((s) => s.name), cell: (s) => <button onClick={() => setSel(s.id)} style={{ all: "unset", cursor: "pointer", color: "var(--color-brand)" }}>{s.name}</button> },
+          { head: "Saldo", align: "right", sort: byNum((s) => s.quantity), cell: (s) => s.quantity }, { head: "Mínimo", align: "right", cell: (s) => s.minQuantity },
           { head: "", cell: (s) => (s.quantity <= s.minQuantity ? <Badge tone="bad">Estoque baixo</Badge> : <Badge tone="ok">OK</Badge>) },
         ]} />
       </Card>
@@ -31,7 +31,7 @@ export function Estoque({ api, projectId, caps }: PageProps) {
           <Button type="submit" disabled={aAct.busy || !Number.isInteger(delta) || delta === 0}>Aplicar</Button>
         </form>}
         <ActionMsg msg={aAct.msg} />
-        <Table loading={mov.loading} error={mov.error} onRetry={mov.reload} rows={mov.data?.movements ?? []} rowKey={(m) => String(m.id)} empty="Sem movimentações." cols={[
+        <Table loading={mov.loading} error={mov.error} onRetry={mov.reload} rows={mov.data?.movements ?? []} rowKey={(m) => String(m.id)} pageSize={25} empty="Sem movimentações." cols={[
           { head: "Quando", cell: (m) => fmtDate(m.createdAt) }, { head: "Motivo", cell: (m) => humanize(m.reason) },
           {head:"Autor",cell:m=>m.actorName??m.actorId??"Sem registro"},{head:"Produto",cell:m=>m.productName??"-"},
           { head: "Variação", align: "right", cell: (m) => (m.delta > 0 ? `+${m.delta}` : String(m.delta)) }, { head: "Pedido", cell: (m) => m.orderId?.slice(0, 8) ?? "-" },
