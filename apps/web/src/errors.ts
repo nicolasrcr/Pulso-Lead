@@ -27,3 +27,12 @@ export function errorText(e: unknown): string {
   if (e instanceof ApiError) return BY_CODE[e.code] ?? BY_STATUS[e.status] ?? (e.status >= 500 ? "Erro no servidor. Tente novamente." : "Não foi possível concluir.");
   return "Falha de conexão.";
 }
+
+/** Campo do cadastro a que o erro se refere, para mostrar a mensagem junto dele. */
+export function fieldOfError(e: unknown): "email" | "name" | "password" | null {
+  if (!(e instanceof ApiError)) return null;
+  if (e.code === "weak_password") return "password";
+  if (e.code === "email_taken" || e.code === "invalid_email") return "email";
+  if (e.code === "invalid_name") return "name";
+  return null;
+}

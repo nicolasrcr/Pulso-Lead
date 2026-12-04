@@ -19,9 +19,8 @@ export function Backoffice({ api }: PageProps) {
   const refresh = () => { ov.reload(); audit.reload(); };
   return (
     <div>
-      {ov.error && <Notice kind="error">{ov.error}</Notice>}
       <Card title="Organizações">
-        <Table rows={ov.data?.organizations ?? []} rowKey={(o) => o.organizationId} empty="Nenhuma organização." cols={[
+        <Table loading={ov.loading} error={ov.error} onRetry={ov.reload} rows={ov.data?.organizations ?? []} rowKey={(o) => o.organizationId} empty="Nenhuma organização." cols={[
           { head: "Organização", cell: (o) => <button onClick={() => setOrg(o.organizationId)} style={{ all: "unset", cursor: "pointer", color: "var(--color-brand)" }}>{o.name}</button> },
           { head: "Status", cell: (o) => <Badge tone={o.status === "suspenso" || o.status === "em_atraso" ? "bad" : o.status === "ativo" ? "ok" : "warn"}>{humanize(o.status)}</Badge> },
           { head: "Plano", cell: (o) => o.plan ?? "-" }, { head: "Mensalidade", align: "right", cell: (o) => (o.monthlyFeeCents === null ? "-" : formatBrl(o.monthlyFeeCents)) },
@@ -52,8 +51,7 @@ export function Backoffice({ api }: PageProps) {
         </>}
       </Card>}
       <Card title={org ? "Auditoria da organização" : "Auditoria da plataforma"}>
-        {audit.error && <Notice kind="error">{audit.error}</Notice>}
-        <Table rows={audit.data?.entries ?? []} rowKey={(a) => String(a.id)} empty="Sem registros." cols={[
+        <Table loading={audit.loading} error={audit.error} onRetry={audit.reload} rows={audit.data?.entries ?? []} rowKey={(a) => String(a.id)} empty="Sem registros." cols={[
           { head: "Quando", cell: (a) => fmtDate(a.at) }, { head: "Ação", cell: (a) => a.action }, { head: "Detalhes", cell: (a) => <code>{JSON.stringify(a.meta)}</code> },
         ]} />
       </Card>

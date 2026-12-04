@@ -2,7 +2,7 @@ import "./landing.css";
 import {darkColors,tokens} from "@pulso/ui";
 import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { createApiClient, type ApiClient, type Me } from "./api";
-import { errorText } from "./errors";
+import { errorText, fieldOfError } from "./errors";
 import { visiblePages, type PageKey } from "./nav";
 import { Button, Field, Input, Notice } from "./ui";
 import { Painel } from "./pages/Painel";
@@ -23,6 +23,7 @@ export function Login({ api, onDone }: { api: ApiClient; onDone: () => void }) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [f, setF] = useState({ email: "", name: "", password: "" });
   const [error, setError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<{ field: "email" | "name" | "password"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   return (
@@ -64,18 +65,22 @@ export function Login({ api, onDone }: { api: ApiClient; onDone: () => void }) {
         <section className="landing-auth" id="acesso" aria-labelledby="landing-auth-title">
           <h2 id="landing-auth-title">{mode === "login" ? "Entrar" : "Crie sua conta"}</h2>
           <form onSubmit={async (e) => {
-            e.preventDefault(); setError(null); setBusy(true);
+            e.preventDefault(); setError(null); setFieldError(null); setBusy(true);
             try { if (mode === "register") await api.register(f.email, f.name, f.password); await api.login(f.email, f.password); onDone(); }
-            catch (err) { setError(mode === "login" ? "E-mail ou senha inválidos." : errorText(err)); }
+            catch (err) {
+              const field = mode === "register" ? fieldOfError(err) : null;
+              if (field) setFieldError({ field, text: errorText(err) });
+              else setError(mode === "login" ? "E-mail ou senha inválidos." : errorText(err));
+            }
             finally { setBusy(false); }
           }}>
-            <Field label="E-mail"><Input type="email" value={f.email} onChange={set("email")} required autoComplete="username" /></Field>
-            {mode === "register" && <Field label="Nome"><Input value={f.name} onChange={set("name")} required /></Field>}
-            <Field label="Senha"><Input type="password" value={f.password} onChange={set("password")} required minLength={mode === "register" ? 10 : undefined} maxLength={200} autoComplete={mode === "login" ? "current-password" : "new-password"} /></Field>
+            <Field label="E-mail" error={fieldError?.field === "email" ? fieldError.text : null}><Input type="email" value={f.email} onChange={set("email")} required autoComplete="username" /></Field>
+            {mode === "register" && <Field label="Nome" error={fieldError?.field === "name" ? fieldError.text : null}><Input value={f.name} onChange={set("name")} required /></Field>}
+            <Field label="Senha" hint={mode === "register" ? "Mínimo de 10 caracteres." : undefined} error={fieldError?.field === "password" ? fieldError.text : null}><Input type="password" value={f.password} onChange={set("password")} required minLength={mode === "register" ? 10 : undefined} maxLength={200} autoComplete={mode === "login" ? "current-password" : "new-password"} /></Field>
             {error && <p role="alert" style={{ color: "var(--color-danger)" }}>{error}</p>}
             <div className="landing-auth-actions">
               <Button type="submit" disabled={busy}>{mode === "login" ? "Entrar" : "Criar conta"}</Button>{" "}
-              <Button type="button" kind="secondary" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null); }}>{mode === "login" ? "Criar conta" : "Já tenho conta"}</Button>
+              <Button type="button" kind="secondary" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null); setFieldError(null); }}>{mode === "login" ? "Criar conta" : "Já tenho conta"}</Button>
             </div>
           </form>
         </section>
