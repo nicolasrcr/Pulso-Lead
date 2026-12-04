@@ -36,7 +36,7 @@ function boot() {
       }
       await run("webhooks", () => dispatchDue(pool, { systemUserId: id, secretBox: makeSecretBox(env.CPF_KEY!) }));
       const carriers = makeCarrierFactory(makeSecretBox(env.CPF_KEY!, "integration:secret"), { labelBaseUrl });
-      await run("rastreio", () => syncTrackingAll(pool, { systemUserId: id, carriers }));
+      await run("rastreio", () => syncTrackingAll(pool, { systemUserId: id, carriers, concurrency: 2 }));
     },
   });
 }
