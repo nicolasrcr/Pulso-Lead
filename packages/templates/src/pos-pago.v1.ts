@@ -63,10 +63,11 @@ export const posPagoV1: ActivityTemplate = {
     },
   },
   // Kanban derivado: o bucket é calculado a partir dos três eixos, nunca armazenado (proposta [PROP]).
+  // Ordem de exibição da referência V2 (Agendados → … → Pagos). A ordem não define transições.
   kanban: [
-    { key: "reportados", label: "Reportados (pré-análise)", match: ["platform:em_analise"] },
     { key: "agendados", label: "Agendados", match: ["shipping:sem_status"] },
     { key: "aguardando_pagamento", label: "Aguardando Pagamento", match: ["payment:pendente"] },
+    { key: "reportados", label: "Reportados (pré-análise)", match: ["platform:em_analise"] },
     { key: "enviados", label: "Enviados", match: ["shipping:enviado", "shipping:em_transito", "shipping:coletado"] },
     { key: "saiu_entrega", label: "Saiu para Entrega", match: ["shipping:rota_entrega"] },
     { key: "retirar", label: "Retirar nos Correios", match: ["shipping:pronto_retirada"] },
