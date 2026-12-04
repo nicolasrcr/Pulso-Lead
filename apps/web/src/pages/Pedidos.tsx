@@ -101,7 +101,7 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false, excepti
         }}
       >
         <Field label={returnsOnly?"Cliente, pedido, devolução ou rastreio":"Cliente ou referência do pedido"}>
-          <Input maxLength={120} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input data-search aria-keyshortcuts="/" maxLength={120} value={search} onChange={(e) => setSearch(e.target.value)} />
         </Field>
         <Button disabled={search.trim()===term}>Pesquisar</Button>
       </form>

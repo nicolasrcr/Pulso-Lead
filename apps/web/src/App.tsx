@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, type ComponentType, type 
 import { createApiClient, type ApiClient, type Me } from "./api";
 import { errorText, fieldOfError } from "./errors";
 import { visiblePages, type PageKey } from "./nav";
+import { normalizeDensity, shouldFocusSearch } from "./shortcuts";
 import { Button, Field, Input, Notice } from "./ui";
 import { Painel } from "./pages/Painel";
 import type { PageProps } from "./pages/types";
@@ -122,6 +123,16 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
   }, [api]);
   useEffect(()=>{const reload=()=>{api.me().then(m=>setMe(previous=>previous?{...previous,projects:previous.projects.map(p=>m.projects.find(item=>item.id===p.id)??p)}:m)).catch(e=>setError(errorText(e)));}; window.addEventListener("pulso:project-settings",reload);return ()=>window.removeEventListener("pulso:project-settings",reload);},[api]);
   const [theme,setTheme]=useState(()=>localStorage.getItem("pulso.theme")??"system");
+  const [density,setDensity]=useState(()=>normalizeDensity(localStorage.getItem("pulso.density")));
+  useEffect(()=>{document.documentElement.dataset.density=density;localStorage.setItem("pulso.density",density);},[density]);
+  useEffect(()=>{
+    const onKey=(e:KeyboardEvent)=>{
+      if(!shouldFocusSearch({key:e.key,ctrlKey:e.ctrlKey,metaKey:e.metaKey,altKey:e.altKey,target:e.target as HTMLElement|null}))return;
+      const el=document.querySelector<HTMLElement>("[data-search]");
+      if(el){e.preventDefault();el.focus();}
+    };
+    window.addEventListener("keydown",onKey);return()=>window.removeEventListener("keydown",onKey);
+  },[]);
   useEffect(()=>{
     const root=document.documentElement;
     for(const [key,value] of Object.entries(theme==="dark"?darkColors:tokens.color)){
@@ -158,6 +169,7 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
           {pages.map((p) => <button key={p.key} type="button" onClick={() => go(p.key)} aria-current={p.key === current ? "page" : undefined}>{p.label}{p.key==="avisos" && urgent>0 && " · "+urgent+" urgente(s)"}</button>)}
         </div>
         <div className="side-account">
+          <label className="ui-field"><span>Densidade</span><select value={density} onChange={e=>setDensity(normalizeDensity(e.target.value))}><option value="comfortable">Confortável</option><option value="compact">Compacta</option></select></label>
           <label className="ui-field"><span>Tema</span><select value={theme} onChange={e=>setTheme(e.target.value)}><option value="system">Do dispositivo</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
           <p>{me.user.name}</p>
           <Button kind="secondary" onClick={async () => { await api.logout().catch(() => undefined); onLogout(); }}>Sair</Button>
