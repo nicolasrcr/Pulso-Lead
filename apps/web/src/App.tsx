@@ -5,7 +5,7 @@ import { createApiClient, type ApiClient, type Me } from "./api";
 import { errorText, fieldOfError } from "./errors";
 import { visiblePages, type PageKey } from "./nav";
 import { normalizeDensity, shouldFocusSearch } from "./shortcuts";
-import { Button, Field, Input, Notice } from "./ui";
+import { Button, Field, Input, Notice, PasswordInput } from "./ui";
 import { Painel } from "./pages/Painel";
 import type { PageProps } from "./pages/types";
 
@@ -77,7 +77,7 @@ export function Login({ api, onDone }: { api: ApiClient; onDone: () => void }) {
           }}>
             <Field label="E-mail" error={fieldError?.field === "email" ? fieldError.text : null}><Input type="email" value={f.email} onChange={set("email")} required autoComplete="username" /></Field>
             {mode === "register" && <Field label="Nome" error={fieldError?.field === "name" ? fieldError.text : null}><Input value={f.name} onChange={set("name")} required /></Field>}
-            <Field label="Senha" hint={mode === "register" ? "Mínimo de 10 caracteres." : undefined} error={fieldError?.field === "password" ? fieldError.text : null}><Input type="password" value={f.password} onChange={set("password")} required minLength={mode === "register" ? 10 : undefined} maxLength={200} autoComplete={mode === "login" ? "current-password" : "new-password"} /></Field>
+            <Field label="Senha" hint={mode === "register" ? "Mínimo de 10 caracteres." : undefined} error={fieldError?.field === "password" ? fieldError.text : null}><PasswordInput value={f.password} onChange={set("password")} required minLength={mode === "register" ? 10 : undefined} maxLength={200} autoComplete={mode === "login" ? "current-password" : "new-password"} /></Field>
             {error && <p role="alert" style={{ color: "var(--color-danger)" }}>{error}</p>}
             <div className="landing-auth-actions">
               <Button type="submit" busy={busy}>{mode === "login" ? "Entrar" : "Criar conta"}</Button>{" "}

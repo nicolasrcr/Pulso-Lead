@@ -24,6 +24,27 @@ export const inputStyle: CSSProperties = { display: "block", width: "100%", padd
 export const Input = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} style={{ ...inputStyle, ...p.style }} />;
 export const Select = (p: React.SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} style={{ ...inputStyle, ...p.style }} />;
 
+/** Campo de senha com botão de olho para mostrar/ocultar o que foi digitado. Repassa aria-* do Field ao <input>. */
+export function PasswordInput(p: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type">) {
+  const [show, setShow] = useState(false);
+  return (
+    <span style={{ position: "relative", display: "block" }}>
+      <input {...p} type={show ? "text" : "password"} spellCheck={false} autoCapitalize="off"
+        style={{ ...inputStyle, paddingRight: "calc(var(--space-2) * 2 + 24px)", ...p.style }} />
+      <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? "Ocultar senha" : "Mostrar senha"} aria-pressed={show}
+        title={show ? "Ocultar senha" : "Mostrar senha"}
+        style={{ position: "absolute", top: "50%", right: "var(--space-1, 4px)", transform: "translateY(-50%)", display: "grid", placeItems: "center",
+          width: 32, height: 32, padding: 0, border: 0, borderRadius: "var(--radius-sm)", background: "transparent", color: "var(--color-muted)", cursor: "pointer" }}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" />
+          {show && <line x1="3" y1="3" x2="21" y2="21" />}
+        </svg>
+      </button>
+    </span>
+  );
+}
+
 export function Card({ title, children, actions }: { title?: string; children: ReactNode; actions?: ReactNode }) {
   return (
     <section className="ui-card">
