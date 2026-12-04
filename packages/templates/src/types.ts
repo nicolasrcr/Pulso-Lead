@@ -40,3 +40,25 @@ export function canTransitionAxis(t: ActivityTemplate, axis: "platform" | "payme
   if (axis === "shipping") throw new Error("o eixo de envio é validado por @pulso/domain (canTransition)");
   return t.axes[axis].transitions.some((x) => x.from === from && x.to === to);
 }
+
+/**
+ * Card arrastado para uma coluna do quadro: qual transição isso representa?
+ * Só eixos de plataforma e pagamento (o transporte vem da transportadora) e só transições previstas no template.
+ * Retorna null quando a coluna não aceita o pedido.
+ */
+export function dropTransition(
+  buckets: readonly KanbanBucket[],
+  t: ActivityTemplate,
+  s: { platform: string; shipping: string; payment: string },
+  bucketKey: string,
+): { axis: "platform" | "payment"; from: string; to: string } | null {
+  const bucket = buckets.find((b) => b.key === bucketKey);
+  if (!bucket) return null;
+  for (const ref of bucket.match) {
+    const [axis, to] = ref.split(":") as [string, string];
+    if (axis !== "platform" && axis !== "payment") continue;
+    const from = s[axis];
+    if (from !== to && canTransitionAxis(t, axis, from, to)) return { axis, from, to };
+  }
+  return null;
+}

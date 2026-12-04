@@ -113,3 +113,12 @@ form.order-tools .ui-field { flex: 1 1 17rem; }
   .orders-board { scroll-snap-type: x mandatory; }
   .orders-board section { width: 85vw; max-height: none; overflow: visible; scroll-snap-align: start; }
 }
+
+/* Arrastar card entre colunas (muda status de plataforma/pagamento) */
+.order-card[draggable="true"] { cursor: grab; }
+.order-card[aria-grabbed="true"] { opacity: 0.5; cursor: grabbing; }
+.orders-board section { transition: border-color 120ms ease, background-color 120ms ease, opacity 120ms ease; }
+.orders-board section[data-drop="ok"] { border-style: dashed; border-color: var(--color-link); }
+.orders-board section[data-drop="over"] { border: 2px solid var(--color-brand); background: var(--color-surface); }
+.orders-board section[data-drop="no"] { opacity: 0.55; }
+@media (prefers-reduced-motion: reduce) { .orders-board section { transition: none; } }
