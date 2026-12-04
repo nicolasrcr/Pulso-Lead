@@ -92,6 +92,8 @@ do $$ declare o constant uuid := '00000000-0000-0000-0000-0000000000d0'; r jsonb
 end $$;
 reset role;
 update subscriptions set closed_at = now() - interval '31 days' where organization_id = '00000000-0000-0000-0000-0000000000d0';
+insert into order_attachments (organization_id, project_id, order_id, kind, mime, file_name, size_bytes, data)
+select organization_id, project_id, id, 'image', 'image/png', 'foto-do-cliente.png', 4, '\x89504e47'::bytea from orders where organization_id = '00000000-0000-0000-0000-0000000000d0';
 set local role app_user;
 select set_config('app.user_id','00000000-0000-0000-0000-0000000000d3', true);
 do $$ declare o constant uuid := '00000000-0000-0000-0000-0000000000d0'; r jsonb; begin
@@ -100,6 +102,7 @@ do $$ declare o constant uuid := '00000000-0000-0000-0000-0000000000d0'; r jsonb
   assert (select name from customers limit 1) = '[descartado]' and (select cpf_encrypted from customers limit 1) is null
      and (select phone from customers limit 1) is null and (select email from customers limit 1) is null, 'PII removida';
   assert (select count(*) from orders) = 1, 'pedido preservado (histórico financeiro)';
+  assert (r->>'attachments')::int = 1 and not exists (select 1 from order_attachments), 'anexos descartados (0033)';
   assert exists (select 1 from platform_audit_log where action = 'org.discard_pii' and organization_id = o), 'descarte auditado';
   r := app.discard_org_pii(o, o::text);
   assert (r->>'customers')::int = 0, 'idempotente';

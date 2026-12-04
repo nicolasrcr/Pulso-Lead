@@ -1,7 +1,17 @@
 import { useState } from "react";
 import { CAPABILITIES, PRESETS } from "@pulso/domain";
-import { ActionMsg, Badge, Button, Card, Field, Input, Notice, Select, Table, useAction, useLoad } from "../ui";
+import { ActionMsg, Badge, Button, Card, Field, Input, Notice, PasswordInput, SecretOnce, Select, Table, useAction, useLoad } from "../ui";
 import type { PageProps } from "./types";
+
+const ROLE_LABEL: Record<string, string> = { org_admin: "Administrador da organização", project_admin: "Administrador do projeto", operator: "Operador", affiliate: "Afiliado" };
+type Role = "org_admin" | "project_admin" | "operator" | "affiliate";
+
+/** Senha temporária legível (sem 0/O/1/l), 14 caracteres. O membro troca depois. */
+function tempPassword(): string {
+  const a = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const r = crypto.getRandomValues(new Uint32Array(14));
+  return [...r].map((n) => a[n % a.length]).join("");
+}
 
 export function Equipe({ api, projectId, caps, me }: PageProps) {
   const list = useLoad(() => api.members(projectId), [api, projectId]);
@@ -25,6 +35,13 @@ export function Equipe({ api, projectId, caps, me }: PageProps) {
   const project=me.projects.find(p=>p.id===projectId);
   const [identity,setIdentity]=useState(project?.identity??{name:project?.name??"",color:"#4338ca"});
   const presets = Object.keys(PRESETS);
+  const orgId = me.projects.find((p) => p.id === projectId)?.organizationId;
+  const orgAdmin = me?.user.platformAdmin || me?.memberships.some((m) => m.status === "approved" && m.role === "org_admin" && m.organizationId === orgId);
+  const roles: Role[] = orgAdmin ? ["operator", "affiliate", "project_admin", "org_admin"] : ["operator", "affiliate"];
+  const blank = { email: "", name: "", password: "", role: "operator" as Role, perfil: "" };
+  const [nm, setNm] = useState(blank);
+  const [access, setAccess] = useState<{ label: string; value: string } | null>(null);
+  const adminRole = nm.role === "org_admin" || nm.role === "project_admin";
   return (
     <Card title="Equipe">
       {list.error && <Notice kind="error">{list.error}</Notice>}
@@ -52,6 +69,37 @@ export function Equipe({ api, projectId, caps, me }: PageProps) {
       },"Identidade atualizada.");}}><Field label="Nome no seletor de projetos"><Input required maxLength={80} value={identity.name} onChange={e=>setIdentity({...identity,name:e.target.value})}/></Field>
       <Field label="Cor de identificação"><Input type="color" value={identity.color} onChange={e=>setIdentity({...identity,color:e.target.value})}/></Field>
       <Button busy={act.busy}>Salvar identidade</Button></form></details>}
+      {(admin || can) && (
+        <details open={!list.data?.members?.length}>
+          <summary>Adicionar membro</summary>
+          {access && <SecretOnce label={access.label} value={access.value} onClose={() => setAccess(null)} />}
+          <form onSubmit={(e) => { e.preventDefault(); act.run(async () => {
+            const p = custom.find((x) => x.id === nm.perfil);
+            const r = await api.addTeamMember({ email: nm.email.trim(), name: nm.name.trim(), password: nm.password || undefined, role: nm.role,
+              ...(adminRole || !nm.perfil ? {} : p ? { profileId: p.id, profileVersion: p.version } : { preset: nm.perfil }) });
+            setAccess(r.createdUser && nm.password
+              ? { label: `Acesso de ${nm.name.trim()}`, value: `E-mail: ${nm.email.trim()}\nSenha temporária: ${nm.password}` }
+              : null);
+            setNm(blank); list.reload();
+          }, "Membro adicionado. Se o e-mail já tinha conta, ele entra com a senha que já usa."); }}
+            style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: "var(--space-3)", alignItems: "end" }}>
+            <Field label="Nome"><Input required maxLength={120} value={nm.name} onChange={(e) => setNm({ ...nm, name: e.target.value })} /></Field>
+            <Field label="E-mail"><Input required type="email" maxLength={200} autoComplete="off" value={nm.email} onChange={(e) => setNm({ ...nm, email: e.target.value })} /></Field>
+            <Field label="Senha temporária" hint="Mínimo de 10 caracteres. Se o e-mail já tiver conta, a senha dele é mantida.">
+              <PasswordInput minLength={10} maxLength={200} autoComplete="new-password" value={nm.password} onChange={(e) => setNm({ ...nm, password: e.target.value })} />
+            </Field>
+            <div><Button type="button" kind="secondary" onClick={() => setNm({ ...nm, password: tempPassword() })}>Gerar senha</Button></div>
+            <Field label="Papel"><Select value={nm.role} onChange={(e) => setNm({ ...nm, role: e.target.value as Role, perfil: "" })}>
+              {roles.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Select></Field>
+            {!adminRole && <Field label="Perfil de permissões"><Select value={nm.perfil} onChange={(e) => setNm({ ...nm, perfil: e.target.value })}>
+              <option value="">Sem permissões extras</option>
+              {presets.map((k) => <option key={k} value={k}>{k}</option>)}
+              {custom.map((p) => <option key={p.id} value={p.id}>{p.name} · v{p.version}</option>)}</Select></Field>}
+            {adminRole && <Notice>{nm.role === "org_admin" ? "Acesso total a todos os projetos da organização." : "Acesso total a este projeto."}</Notice>}
+            <div><Button type="submit" busy={act.busy} disabled={!nm.email || !nm.name}>Adicionar</Button></div>
+          </form>
+        </details>
+      )}
       {profiles.error && <Notice kind="error">{profiles.error}</Notice>}
       {admin && (
         <details>
@@ -117,7 +165,7 @@ export function Equipe({ api, projectId, caps, me }: PageProps) {
         cols={[
           { head: "Nome", cell: (m) => m.name },
           { head: "E-mail", cell: (m) => m.email },
-          { head: "Papel", cell: (m) => m.role },
+          { head: "Papel", cell: (m) => ROLE_LABEL[m.role] ?? m.role },
           {
             head: "Status",
             cell: (m) => <Badge tone={m.approved ? "ok" : "warn"}>{m.approved ? "Aprovado" : "Pendente"}</Badge>,

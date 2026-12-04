@@ -108,6 +108,19 @@ form.order-tools .ui-field { min-width: 0; margin-bottom: 0; }
 form.order-tools { align-items: end; }
 form.order-tools .ui-field { flex: 1 1 17rem; }
 .order-card:hover { border-color: var(--color-link); }
+/* Cartão com menu de ações: o botão principal abre o detalhe; o menu fica no canto, fora do botão (sem interativo aninhado). */
+.order-card-wrap { position: relative; margin-top: var(--space-2); }
+.order-card-wrap .order-card { padding-right: calc(var(--space-3) + 2rem); margin: 0; }
+.order-card-menu { position: absolute; top: var(--space-2); right: var(--space-2); }
+.order-card-menu > summary { list-style: none; cursor: pointer; inline-size: 2rem; block-size: 2rem; display: grid; place-items: center;
+  border-radius: var(--radius-sm); color: var(--color-muted); font-weight: 700; }
+.order-card-menu > summary::-webkit-details-marker { display: none; }
+.order-card-menu > summary:hover, .order-card-menu[open] > summary { background: var(--color-background); color: var(--color-text); }
+.order-card-menu [role="menu"] { position: absolute; right: 0; z-index: 5; min-inline-size: 14rem; display: grid; gap: 2px; padding: var(--space-1, 4px);
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
+.order-card-menu [role="menuitem"] { all: unset; cursor: pointer; padding: var(--space-2); border-radius: var(--radius-sm); font-size: .875rem; }
+.order-card-menu [role="menuitem"]:hover, .order-card-menu [role="menuitem"]:focus-visible { background: var(--color-background); outline: 2px solid var(--color-link); outline-offset: -2px; }
+.order-card-menu [role="menuitem"][disabled] { opacity: .5; cursor: progress; }
 
 @media (max-width: 767px) {
   .orders-board { scroll-snap-type: x mandatory; }
@@ -130,3 +143,8 @@ form.order-tools .ui-field { flex: 1 1 17rem; }
 .rank-tabs [role="tab"] { all: unset; cursor: pointer; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); font-weight: 600; }
 .rank-tabs [role="tab"][aria-selected="true"] { background: var(--color-brand); color: var(--color-on-brand, #fff); }
 .rank-tabs [role="tab"]:focus-visible { outline: 2px solid var(--color-link); outline-offset: 2px; }
+/* Cadastro de pedido (referência V2): Cliente → Endereço → Produto → Envio e pagamento → Anexos; empilha em telas estreitas. */
+.new-order-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-3); align-items: end; }
+.new-order-grid > .form-section { grid-column: 1 / -1; margin: var(--space-3) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--color-border); }
+.new-order-grid > .form-section:first-child { border-top: 0; margin-top: 0; }
+.new-order-grid .check { display: flex; align-items: center; gap: var(--space-2); min-block-size: 2.5rem; }

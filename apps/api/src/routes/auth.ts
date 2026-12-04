@@ -52,7 +52,7 @@ export function registerAuthRoutes(app: FastifyInstance, pool: pg.Pool, authenti
       const ms = (await c.query(
         "select id, organization_id, project_id, role, capabilities, approved_at from memberships where user_id = $1 order by created_at", [userId],
       )).rows as (MembershipRow & { id: string })[];
-      const projects = (await c.query("select id, organization_id, name, settings->'identity' as identity, settings->>'orders_view' as orders_view from projects order by name")).rows as { id: string; organization_id: string; name: string;identity:{name:string;color:string}|null;orders_view:string|null }[];
+      const projects = (await c.query("select id, organization_id, name, settings->'identity' as identity, settings->>'orders_view' as orders_view, coalesce((settings->>'overdue_grace_days')::int, 15) as overdue_days from projects order by name")).rows as { id: string; organization_id: string; name: string;identity:{name:string;color:string}|null;orders_view:string|null;overdue_days:number }[];
       const capabilities: Record<string, string[]> = {};
       for (const p of projects) capabilities[p.id] = effectiveCapabilities(granteeForProject(ms, user.platform_admin, p));
       return {
@@ -61,7 +61,7 @@ export function registerAuthRoutes(app: FastifyInstance, pool: pg.Pool, authenti
           id: m.id, organizationId: m.organization_id, projectId: m.project_id, role: m.role,
           capabilities: m.capabilities, status: m.approved_at ? "approved" : "pending",
         })),
-        projects: projects.map((p) => ({ id: p.id, organizationId: p.organization_id, name: p.name, identity:p.identity,ordersView:p.orders_view==="board"?"board":"table" })),
+        projects: projects.map((p) => ({ id: p.id, organizationId: p.organization_id, name: p.name, identity:p.identity,ordersView:p.orders_view==="board"?"board":"table", overdueDays:p.overdue_days })),
         capabilities,
       };
     });

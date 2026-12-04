@@ -8,7 +8,7 @@ export interface ApiOptions { baseUrl: string; fetch?: typeof fetch; store: Toke
 export interface Me {
   user: { id: string; email: string; name: string; platformAdmin: boolean };
   memberships: { id: string; organizationId: string; projectId: string | null; role: string; status: "pending" | "approved"; capabilities: string[] }[];
-  projects: { id: string; organizationId: string; name: string;identity?:{name:string;color:string}|null;ordersView?:"board"|"table" }[];
+  projects: { id: string; organizationId: string; name: string;identity?:{name:string;color:string}|null;ordersView?:"board"|"table"; overdueDays?: number }[];
   capabilities: Record<string, string[]>;
 }
 
@@ -37,6 +37,7 @@ export interface Dashboard {
 export const publicApiUrl = (path: string, base: string | undefined, origin: string) => `${base || origin}${path}`;
 
 export interface CompareWindow { orders: number; grossCents: number; paid: number; paidCents: number; scheduled: number; frustrated: number }
+export interface Attachment { id: string; kind: "image" | "audio"; mime: string; fileName: string; sizeBytes: number; createdAt: string; author?: string | null }
 export interface CepInfo { cep: string; uf: string; city: string; district: string; street: string }
 export interface CnpjInfo { cnpj: string; legalName: string; tradeName: string; status: string; active: boolean; zip: string; uf: string; city: string; district: string; street: string; number: string; complement: string; phone: string }
 export interface Lookup<T> { data: T; source: string; cached: boolean; stale: boolean }
@@ -49,7 +50,8 @@ export function createApiClient(o: ApiOptions) {
   const inflightReads = new Set<AbortController>();
 
   async function raw(method: string, path: string, body?: unknown, key?:string): Promise<Response> {
-    const headers: Record<string, string> = body === undefined ? {} : { "content-type": "application/json" };
+    const binary = typeof Blob !== "undefined" && body instanceof Blob;
+    const headers: Record<string, string> = body === undefined ? {} : { "content-type": binary ? (body as Blob).type : "application/json" };
     if (key) headers["idempotency-key"] = key;
     const token = o.store.get();
     if (token) headers.authorization = `Bearer ${token}`;
@@ -58,7 +60,7 @@ export function createApiClient(o: ApiOptions) {
     if (ctl) inflightReads.add(ctl);
     let res: Response;
     try {
-      res = await doFetch(`${o.baseUrl}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), ...(ctl ? { signal: ctl.signal } : {}) });
+      res = await doFetch(`${o.baseUrl}${path}`, { method, headers, body: body === undefined ? undefined : binary ? (body as Blob) : JSON.stringify(body), ...(ctl ? { signal: ctl.signal } : {}) });
     } finally { if (ctl) inflightReads.delete(ctl); }
     if (res.status === 401) { o.store.set(null); o.onUnauthorized?.(); }
     if (!res.ok) {
@@ -101,6 +103,11 @@ export function createApiClient(o: ApiOptions) {
     kanban: (filters:Record<string,string>={}) => call<{ total:number; buckets: { key: string; label: string; count: number }[] }>(filters.search?"POST":"GET",filters.search?"/v1/kanban/search":"/v1/kanban"+q(filters),filters.search?filters:undefined),
     volume: () => call<VolumeStatus>("GET", "/v1/volume"),
     createProject: (organizationId: string, name: string) => call<{ id: string }>("POST", "/v1/projects", { organizationId, name }),
+    attachments: (orderId: string) => call<{ attachments: Attachment[] }>("GET", `/v1/orders/${orderId}/attachments`),
+    uploadAttachment: (orderId: string, file: File) => call<Attachment>("POST", `/v1/orders/${orderId}/attachments?name=${encodeURIComponent(file.name)}`, file),
+    async attachmentBlob(id: string) { return (await raw("GET", `/v1/attachments/${id}`)).blob(); },
+    deleteAttachment: (id: string) => call<void>("DELETE", `/v1/attachments/${id}`),
+    setOverdueDays: (projectId2: string, days: number) => call<void>("PUT", `/v1/projects/${projectId2}/overdue-days`, { days }),
     lookupCep: (cep: string) => call<Lookup<CepInfo>>("GET", `/v1/lookup/cep/${encodeURIComponent(cep)}`),
     lookupCnpj: (cnpj: string) => call<Lookup<CnpjInfo>>("GET", `/v1/lookup/cnpj/${encodeURIComponent(cnpj)}`),
 
@@ -186,6 +193,8 @@ export function createApiClient(o: ApiOptions) {
     applyProfile:(id:string,p:PermissionProfile)=>call("POST","/v1/memberships/"+id+"/profile",{profileId:p.id,version:p.version}),
     approveMembership: (id: string, preset: string) => call<void>("POST", `/v1/memberships/${id}/approve`, { preset }),
     rejectMembership: (id: string) => call<void>("POST", `/v1/memberships/${id}/reject`, {}),
+    addTeamMember: (b: { email: string; name: string; password?: string; role: "org_admin" | "project_admin" | "operator" | "affiliate"; preset?: string; profileId?: string; profileVersion?: number }) =>
+      call<{ membershipId: string; userId: string; createdUser: boolean }>("POST", "/v1/team", b),
 
     // Importação
     importCsv: (csv: string, source = "csv") => call<{ id: string; stats: ImportStats }>("POST", "/v1/imports", { csv, source }),
@@ -202,7 +211,7 @@ export type ApiClient = ReturnType<typeof createApiClient>;
 
 export interface ShipmentWeight { weightGrams: number; lengthCm: number; widthCm: number; heightCm: number; receivedAt: string }
 export interface OrderRow {tags:string[];authorName?:string;paidAt?:string;trackingCode?:string;qtyReturned?:number;qtyDiscarded?:number;returnedAt?:string;returnId?:string; productName?:string; planName?:string; trackingSynced?:boolean; trackingSyncedAt?:string; id: string; externalId: string | null; totalCents: number; customerName: string | null; customerPhone: string | null; createdAt: string; platform: string; shipping: string; payment: string; releasedAt: string | null; buckets: string[] }
-export interface OrderDetail {weights?: ShipmentWeight[];trackingCode?: string | null;tags:string[]; ownAfterDelivery?:boolean;scheduledFor?:string;returnInfo?:{createdAt:string;restored:number;discarded:number;reason:string|null;actorId:string|null;actorName:string|null}; id: string; externalId: string | null; totalCents: number; afterPay: boolean; releasedAt: string | null; customerName: string | null; phone: string | null; email: string | null; cpf: string | null; platform: string; shipping: string; payment: string; paidAt: string | null; deliveredAt: string | null; events: { axis: string; from: string | null; to: string; at: string }[] }
+export interface OrderDetail {address?: { zip?: string; uf?: string; city?: string; district?: string; street?: string; number?: string; complement?: string; deliveryMode?: "delivery" | "pickup" } | null;weights?: ShipmentWeight[];trackingCode?: string | null;tags:string[]; ownAfterDelivery?:boolean;scheduledFor?:string;returnInfo?:{createdAt:string;restored:number;discarded:number;reason:string|null;actorId:string|null;actorName:string|null}; id: string; externalId: string | null; totalCents: number; afterPay: boolean; releasedAt: string | null; customerName: string | null; phone: string | null; email: string | null; cpf: string | null; platform: string; shipping: string; payment: string; paidAt: string | null; deliveredAt: string | null; events: { axis: string; from: string | null; to: string; at: string }[] }
 export interface Product {description?:string; id: string; name: string; sku: string | null; private: boolean; active: boolean }
 export interface Plan { id: string; productId: string; name: string; priceCents: number; commissionRule: { type?: string; bps?: number; cents?: number }; bom: { stockItemId: string; qty: number }[]; active: boolean }
 export interface StockItem { id: string; sku: string; name: string; quantity: number; minQuantity: number }

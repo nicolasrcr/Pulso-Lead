@@ -46,6 +46,10 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
     const key = req.headers["idempotency-key"];
     if (key !== undefined && (typeof key !== "string" || !UUID_RE.test(key))) return reply.code(400).send({ error: "invalid_key" });
     if (b.afterPay !== undefined && typeof b.afterPay !== "boolean") return reply.code(400).send({error:"invalid_after_pay"});
+    // Modo de envio (referência V2): entrega no endereço (padrão) ou retirada pelo cliente numa agência.
+    const addr = cu.address ?? {};
+    if (addr.deliveryMode !== undefined && addr.deliveryMode !== "delivery" && addr.deliveryMode !== "pickup") return reply.code(400).send({ error: "invalid_delivery_mode" });
+    if (addr.number !== undefined && !(typeof addr.number === "string" && addr.number.length <= 20)) return reply.code(400).send({ error: "invalid_address" });
     const out = await tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
       const g = await granteeIn(c, req.userId!, pid);
       need(g, "orders.create");
