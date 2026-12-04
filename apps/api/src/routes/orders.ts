@@ -358,7 +358,7 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
          wp as (select wc.cs - interval '7 days' as cs, wc.ce - interval '7 days' as ce from wc),
          mc as (select (date_trunc('month', t.l) at time zone 'America/Sao_Paulo') as cs, t.n as ce from t),
          mp as (select (date_trunc('month', t.l) - interval '1 month') at time zone 'America/Sao_Paulo' as cs,
-                       least(t.n - interval '1 month', date_trunc('month', t.l) at time zone 'America/Sao_Paulo') as ce from t)
+                       least((t.l - interval '1 month') at time zone 'America/Sao_Paulo', date_trunc('month', t.l) at time zone 'America/Sao_Paulo') as ce from t)
          select ${["wc", "wp", "mc", "mp"].map(metrics).join(",")},
                 wc.cs as wc_start, wp.cs as wp_start, wp.ce as wp_end, mc.cs as mc_start, mp.cs as mp_start, mp.ce as mp_end
            ${orderJoins} cross join lateral (select ${frustratedAt} as at) fr cross join wc cross join wp cross join mc cross join mp
