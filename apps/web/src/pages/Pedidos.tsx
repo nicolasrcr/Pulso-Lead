@@ -372,7 +372,9 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
   const [deliveryMode,setDeliveryMode]=useState<"delivery"|"pickup">("delivery");
   const [files,setFiles]=useState<File[]>([]);
   const fileErrors=files.map(fileProblem).filter(Boolean) as string[];
-  const intent=useRef({body:"",key:"",orderId:""});
+  // uploaded: anexos que já subiram para o pedido desta intenção; reenviar após falha manda só os que faltam.
+  const intent=useRef({body:"",key:"",orderId:"",uploaded:new Set<string>()});
+  const fileKey=(x:File)=>`${x.name}|${x.size}|${x.lastModified}`;
   const cents = f.total ? parseMoneyToCents(f.total) : undefined;
   const total=cents!=null && cents>2147483647?null:cents;
   const plan = cat.data?.plans.find((p) => p.id === f.planId);
@@ -382,12 +384,15 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
         customer: { name: f.name, cpf: f.cpf || undefined, phone: f.phone || undefined, email: noEmail ? undefined : f.email || undefined,
           address: { zip: f.zip, uf: f.uf.toUpperCase(), city: f.city, street: f.street, number: noNumber ? "S/N" : f.number, district: f.district, complement: f.complement, deliveryMode } } };
       const snapshot=JSON.stringify(body);
-      if (snapshot!==intent.current.body) intent.current={body:snapshot,key:crypto.randomUUID(),orderId:""};
+      if (snapshot!==intent.current.body) intent.current={body:snapshot,key:crypto.randomUUID(),orderId:"",uploaded:new Set()};
       // Mesma chave idempotente: reenviar após uma falha de anexo não duplica o pedido.
       const created = await api.createOrder(body,intent.current.key);
       intent.current.orderId = created.id;
       const failed: string[] = [];
-      for (const file of files) { try { await api.uploadAttachment(created.id, file); } catch { failed.push(file.name); } }
+      for (const file of files) {
+        if (intent.current.uploaded.has(fileKey(file))) continue;
+        try { await api.uploadAttachment(created.id, file); intent.current.uploaded.add(fileKey(file)); } catch { failed.push(file.name); }
+      }
       if (failed.length) throw new UserError(`Pedido criado, mas ${failed.length === 1 ? "o anexo" : "os anexos"} ${failed.join(", ")} não ${failed.length === 1 ? "foi enviado" : "foram enviados"}. Anexe pelo detalhe do pedido.`);
       onDone();
     }, "Pedido criado."); }} style={{ marginBottom: "var(--space-4)" }}>
