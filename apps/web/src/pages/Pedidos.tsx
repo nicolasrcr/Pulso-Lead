@@ -86,6 +86,7 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false, excepti
         </>
       }
     >
+      {exceptions && <OverdueDays api={api} projectId={projectId} me={me} admin={!!(me?.user.platformAdmin || me?.memberships.some((m) => m.status === "approved" && (m.role === "org_admin" && m.organizationId === me.projects.find((p) => p.id === projectId)?.organizationId || m.role === "project_admin" && m.projectId === projectId)))} />}
       {creating && (
         <NewOrder
           api={api}
@@ -215,6 +216,60 @@ export function Devolucoes(props: PageProps) {
   return <Pedidos {...props} returnsOnly />;
 }
 
+/** Ações rápidas do cartão: só transições que o modelo permite a partir do status atual e que a permissão do usuário cobre.
+ *  A API decide de novo (canTransitionAxis + capabilities); aqui só evitamos mostrar o que daria 403/400. */
+function CardMenu({ api, caps, order, onOpen, onChanged }: { api: PageProps["api"]; caps: string[]; order: { id: string; platform: string; payment: string; externalId?: string | null }; onOpen: () => void; onChanged: () => void }) {
+  const act = useAction();
+  const ref = useRef<HTMLDetailsElement>(null);
+  const all = caps.includes("orders.status.all");
+  const moves = [
+    ...(all ? posPagoV1.axes.platform.transitions.filter((t) => t.from === order.platform).map((t) => ({ axis: "platform" as const, ...t })) : []),
+    ...(all || caps.includes("billing.status") ? posPagoV1.axes.payment.transitions.filter((t) => t.from === order.payment).map((t) => ({ axis: "payment" as const, ...t })) : []),
+  ];
+  const run = (axis: "platform" | "payment", from: string, to: string) => act.run(async () => {
+    await api.transition(order.id, axis, from, to);
+    if (ref.current) ref.current.open = false;
+    onChanged();
+  });
+  return (
+    <details className="order-card-menu" ref={ref}>
+      <summary aria-label="Ações do pedido" title="Ações do pedido">⋯</summary>
+      <div role="menu">
+        <button role="menuitem" type="button" onClick={() => { if (ref.current) ref.current.open = false; onOpen(); }}>Ver detalhes</button>
+        <button role="menuitem" type="button" onClick={() => { void navigator.clipboard?.writeText(order.externalId ?? order.id); if (ref.current) ref.current.open = false; }}>Copiar nº do pedido</button>
+        {moves.map((m) => (
+          <button role="menuitem" type="button" key={`${m.axis}:${m.to}`} disabled={act.busy} onClick={() => run(m.axis, m.from, m.to)}>
+            {m.axis === "payment" ? "Pagamento: " : "Mover para: "}{label(m.axis, m.to)}
+          </button>
+        ))}
+        {act.msg?.kind === "error" && <small role="alert">{act.msg.text}</small>}
+      </div>
+    </details>
+  );
+}
+
+/** Prazo para frustração (Configurações > Pedidos na referência V2): dias após a entrega sem pagamento. */
+function OverdueDays({ api, projectId, me, admin }: { api: PageProps["api"]; projectId: string; me: PageProps["me"]; admin: boolean }) {
+  const current = me.projects.find((p) => p.id === projectId)?.overdueDays ?? 15;
+  const [days, setDays] = useState(String(current));
+  const act = useAction();
+  const n = Number(days);
+  const valid = Number.isInteger(n) && n >= 1 && n <= 180;
+  if (!admin) return <p className="ui-field-note">Pedidos entregues e não pagos viram frustrados após {current} dias.</p>;
+  return (
+    <form className="order-tools" onSubmit={(e) => { e.preventDefault(); act.run(async () => {
+      await api.setOverdueDays(projectId, n);
+      window.dispatchEvent(new Event("pulso:project-settings"));
+    }, `Prazo atualizado para ${n} dias. Vale a partir da próxima verificação (a cada hora).`); }}>
+      <Field label="Prazo para frustração (dias após a entrega sem pagamento)" error={days && !valid ? "Informe de 1 a 180 dias." : null}>
+        <Input type="number" min={1} max={180} inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} style={{ maxWidth: "8rem" }} />
+      </Field>
+      <Button kind="secondary" busy={act.busy} disabled={!valid || n === current}>Salvar prazo</Button>
+      <ActionMsg msg={act.msg} />
+    </form>
+  );
+}
+
 function OrderResults({
   api,
   caps,
@@ -265,7 +320,8 @@ function OrderResults({
                     {k.label} <span>{total ?? "…"}</span>
                   </h3>
                   {cards.map((o) => (
-                    <button className="order-card" key={o.id} onClick={() => setSel(o.id)}>
+                    <article className="order-card-wrap" key={o.id}>
+                    <button className="order-card" onClick={() => setSel(o.id)} aria-label={`Abrir pedido de ${o.customerName ?? o.externalId ?? o.id}`}>
                       <strong>{o.customerName ?? o.externalId ?? o.id}</strong>
                       <span>{[o.productName, o.planName].filter(Boolean).join(" · ")}</span>
                       <span>
@@ -282,6 +338,8 @@ function OrderResults({
                         {o.trackingSyncedAt && fmtDate(o.trackingSyncedAt)}
                       </small>
                     </button>
+                    <CardMenu api={api} caps={caps} order={o} onOpen={() => setSel(o.id)} onChanged={refresh} />
+                    </article>
                   ))}
                   {total === 0 && <small>Nenhum pedido</small>}
                   {(part?part.next:total!==undefined && total>cards.length) && (

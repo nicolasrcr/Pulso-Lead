@@ -8,7 +8,7 @@ export interface ApiOptions { baseUrl: string; fetch?: typeof fetch; store: Toke
 export interface Me {
   user: { id: string; email: string; name: string; platformAdmin: boolean };
   memberships: { id: string; organizationId: string; projectId: string | null; role: string; status: "pending" | "approved"; capabilities: string[] }[];
-  projects: { id: string; organizationId: string; name: string;identity?:{name:string;color:string}|null;ordersView?:"board"|"table" }[];
+  projects: { id: string; organizationId: string; name: string;identity?:{name:string;color:string}|null;ordersView?:"board"|"table"; overdueDays?: number }[];
   capabilities: Record<string, string[]>;
 }
 
@@ -100,6 +100,7 @@ export function createApiClient(o: ApiOptions) {
     kanban: (filters:Record<string,string>={}) => call<{ total:number; buckets: { key: string; label: string; count: number }[] }>(filters.search?"POST":"GET",filters.search?"/v1/kanban/search":"/v1/kanban"+q(filters),filters.search?filters:undefined),
     volume: () => call<VolumeStatus>("GET", "/v1/volume"),
     createProject: (organizationId: string, name: string) => call<{ id: string }>("POST", "/v1/projects", { organizationId, name }),
+    setOverdueDays: (projectId2: string, days: number) => call<void>("PUT", `/v1/projects/${projectId2}/overdue-days`, { days }),
     lookupCep: (cep: string) => call<Lookup<CepInfo>>("GET", `/v1/lookup/cep/${encodeURIComponent(cep)}`),
     lookupCnpj: (cnpj: string) => call<Lookup<CnpjInfo>>("GET", `/v1/lookup/cnpj/${encodeURIComponent(cnpj)}`),
 
