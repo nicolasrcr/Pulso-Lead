@@ -14,6 +14,8 @@ import { registerMembershipRoutes } from "./routes/memberships.ts";
 import { registerCatalogRoutes } from "./routes/catalog.ts";
 import { registerCommissionRoutes } from "./routes/commission.ts";
 import { registerDashboardRoutes } from "./routes/dashboard.ts";
+import { registerLeadRoutes } from "./routes/leads.ts";
+import { registerSatisfactionRoutes } from "./routes/satisfaction.ts";
 import { registerOrderRoutes } from "./routes/orders.ts";
 import { makeCpfVault } from "./auth/cpf-vault.ts";
 import { registerWebhookRoutes } from "./routes/webhooks.ts";
@@ -102,6 +104,8 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     registerCatalogRoutes(app, pool, authenticate);
     registerCommissionRoutes(app, pool, authenticate);
     registerDashboardRoutes(app, pool, authenticate);
+    registerLeadRoutes(app, pool, authenticate);
+    registerSatisfactionRoutes(app, pool, authenticate);
     registerWebhookRoutes(app, pool, authenticate, makeSecretBox(deps.cpfKey ?? ""));
     const vault = makeCpfVault(deps.cpfKey ?? "");
     registerImportRoutes(app, pool, authenticate, vault);

@@ -16,8 +16,20 @@ export interface DashSummary {
   orders: number; grossCents: number; paid: number; paidCents: number; delivered: number; lost: number; returned: number; overdue: number;
   rates: { conversionBps: number; deliveryBps: number; returnBps: number; lossBps: number; overdueBps: number };
 }
+export interface DashKpis { ticketCents: number; paidTicketCents: number; cycleDaysX10: number; pipelineCents: number; pipelineOrders: number }
+export interface Retention { previous: number; retained: number; churned: number; newcomers: number; retentionBps: number; churnBps: number }
+export interface LeadKpis { total: number; converted: number; lost: number; contacted: number; conversionBps: number; lostBps: number; avgResponseMinutes: number }
+export interface Nps { responses: number; promoters: number; passives: number; detractors: number; nps: number }
+export interface Lead {
+  id: string; name: string; phone: string | null; email: string | null; source: string; status: string;
+  affiliateId: string | null; orderId: string | null; firstContactAt: string | null; createdAt: string;
+}
 export interface Dashboard {
-  range: { from: string; to: string }; scope: "project" | "all"; anyStale: boolean; total: DashSummary;
+  range: { from: string; to: string }; scope: "project" | "all"; anyStale: boolean; total: DashSummary & { kpis: DashKpis };
+  bySource: (DashSummary & { source: string })[];
+  affiliates: { active: number; paidPerAffiliateCents: number; retention: Retention };
+  leads: LeadKpis & { bySource: { source: string; total: number; converted: number }[] };
+  satisfaction: Nps;
   byProject: (DashSummary & { projectId: string; name: string; refreshedAt: string | null; stale: boolean })[];
 }
 
@@ -75,6 +87,11 @@ export function createApiClient(o: ApiOptions) {
     me: () => call<Me>("GET", "/v1/me"),
     projects: () => call<{ projects: { id: string; name: string }[] }>("GET", "/v1/projects"),
     dashboard: () => call<Dashboard>("GET", "/v1/dashboard"),
+    leads: (status?: string) => call<{ items: Lead[] }>("GET", "/v1/leads" + q({ status })),
+    createLead: (b: { name: string; phone?: string; email?: string; source?: string; affiliateId?: string }) => call<Lead>("POST", "/v1/leads", b),
+    updateLead: (id: string, b: { status?: string; orderId?: string }) => call<Lead>("PATCH", `/v1/leads/${id}`, b),
+    satisfaction: (orderId: string) => call<{ orderId: string; score: number; comment: string | null }>("GET", `/v1/orders/${orderId}/satisfaction`),
+    rateOrder: (orderId: string, score: number, comment?: string) => call<{ orderId: string; score: number; comment: string | null }>("POST", `/v1/orders/${orderId}/satisfaction`, { score, ...(comment ? { comment } : {}) }),
     refreshDashboard: () => call<{ rows: number }>("POST", "/v1/dashboard/refresh"),
     kanban: (filters:Record<string,string>={}) => call<{ total:number; buckets: { key: string; label: string; count: number }[] }>(filters.search?"POST":"GET",filters.search?"/v1/kanban/search":"/v1/kanban"+q(filters),filters.search?filters:undefined),
     volume: () => call<VolumeStatus>("GET", "/v1/volume"),

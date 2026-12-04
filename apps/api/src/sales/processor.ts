@@ -35,6 +35,7 @@ export async function processSaleEvent(c: Queryable, vault: CpfVault, actorId: s
       ev.project_id, link.plan_id, aff?.affiliate_id ?? null, JSON.stringify(customer), sale.customer.cpf ? vault.encrypt(sale.customer.cpf) : null,
       sale.totalCents, sale.externalOrderId])).rows[0] as { r: { id: string } };
     orderId = r.r.id;
+    await c.query("update orders set source = $2 where id = $1", [orderId, ev.provider]);
   }
 
   const st = (await c.query("select platform_status, payment_status from order_status where order_id = $1", [orderId])).rows[0] as { platform_status: string; payment_status: string };

@@ -16,4 +16,11 @@ describe("mensagens de erro", () => {
     expect(errorText(new ApiError(400, "invalid_name"))).toBe("Informe o seu nome.");
     expect(errorText(new ApiError(400, "outro_codigo"))).toBe("Dados inválidos. Revise os campos."); // fallback por status continua
   });
+  it("erros de lead e de pesquisa de satisfação têm texto próprio", () => {
+    expect(errorText(new ApiError(409, "not_delivered"))).toMatch(/entregue/);
+    expect(errorText(new ApiError(400, "invalid_score"))).toMatch(/0 a 10/);
+    expect(errorText(new ApiError(400, "invalid_source"))).toMatch(/origem/i);
+    expect(errorText(new ApiError(400, "invalid_affiliate"))).toMatch(/afiliado/i);
+    expect(errorText(new ApiError(400, "invalid_order"))).toMatch(/pedido/i);
+  });
 });

@@ -11,3 +11,5 @@ export * from "./release";
 export * from "./dashboard";
 export * from "./csv";
 export * from "./import-row";
+export { npsScore, npsFromCounts, affiliateRetention, leadKpis, leadKpisFromTotals, isValidScore, LEAD_STATUSES } from "./kpis";
+export type { NpsResult, RetentionResult, LeadInput, LeadKpis, LeadStatus } from "./kpis";
