@@ -15,9 +15,8 @@ export function Transportadora({ api, projectId }: PageProps) {
   const text = (k: keyof typeof empty, label: string, extra?: object) => <Field label={label}><Input value={String(f[k])} onChange={set(k)} {...extra} /></Field>;
   return (
     <div>
-      {list.error && <Notice kind="error">{list.error}</Notice>}
       <Card title="Transportadoras">
-        <Table rows={list.data?.carriers ?? []} rowKey={(c) => c.id} empty="Nenhuma conta configurada." cols={[
+        <Table loading={list.loading} error={list.error} onRetry={list.reload} rows={list.data?.carriers ?? []} rowKey={(c) => c.id} empty="Nenhuma conta configurada." cols={[
           { head: "Transportadora", cell: (c) => (c.carrierKey === "jt" ? <JtBadge text="J&T Express" /> : c.carrierKey.toUpperCase()) }, { head: "Padrão", cell: (c) => (c.isDefault ? <Badge tone="ok">Padrão</Badge> : "-") }, { head: "Status", cell: (c) => <Badge tone={c.enabled ? "ok" : "bad"}>{c.enabled ? "Ativa" : "Inativa"}</Badge> },
         ]} />
       </Card>

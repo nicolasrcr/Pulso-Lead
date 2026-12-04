@@ -15,9 +15,8 @@ export function Afiliados({ api, projectId, caps }: PageProps) {
   const can = caps.includes("products.manage") || caps.includes("users.manage");
   return (
     <div>
-      {aff.error && <Notice kind="error">{aff.error}</Notice>}
       <Card title="Afiliados e comissões">
-        <Table rows={aff.data?.affiliates ?? []} rowKey={(a) => a.id} empty="Nenhum afiliado." cols={[
+        <Table loading={aff.loading} error={aff.error} onRetry={aff.reload} rows={aff.data?.affiliates ?? []} rowKey={(a) => a.id} empty="Nenhum afiliado." cols={[
           { head: "Afiliado", cell: (a) => <>{a.name} {!a.active && <Badge tone="bad">Inativo</Badge>}</> },
           { head: "Acumulado", align: "right", cell: (a) => formatBrl(bal.get(a.id)?.accruedCents ?? 0) },
           { head: "Estornado", align: "right", cell: (a) => formatBrl(bal.get(a.id)?.reversedCents ?? 0) },

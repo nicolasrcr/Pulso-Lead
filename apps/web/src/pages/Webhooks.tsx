@@ -13,11 +13,10 @@ export function Webhooks({ api, projectId }: PageProps) {
   const toggle = (e: string) => setF({ ...f, events: f.events.includes(e) ? f.events.filter((x) => x !== e) : [...f.events, e] });
   return (
     <div>
-      {wh.error && <Notice kind="error">{wh.error}</Notice>}
       <ActionMsg msg={row.msg} />
       {secret && <SecretOnce label="Segredo do webhook (assinatura HMAC)" value={secret} onClose={() => setSecret(null)} />}
       <Card title="Webhooks de saída">
-        <Table rows={wh.data?.webhooks ?? []} rowKey={(w) => w.id} empty="Nenhum webhook." cols={[
+        <Table loading={wh.loading} error={wh.error} onRetry={wh.reload} rows={wh.data?.webhooks ?? []} rowKey={(w) => w.id} empty="Nenhum webhook." cols={[
           { head: "Nome", cell: (w) => w.name }, { head: "URL", cell: (w) => <code>{w.url}</code> }, { head: "Eventos", cell: (w) => w.events.join(", ") },
           { head: "Status", cell: (w) => <Badge tone={w.active ? "ok" : "bad"}>{w.active ? "Ativo" : "Pausado"}</Badge> },
           { head: "", cell: (w) => <span style={{ display: "flex", gap: "var(--space-2)" }}>
@@ -36,8 +35,7 @@ export function Webhooks({ api, projectId }: PageProps) {
         </form><ActionMsg msg={act.msg} />
       </Card>
       <Card title="Entregas" actions={<Button kind="secondary" onClick={dl.reload}>Atualizar</Button>}>
-        {dl.error && <Notice kind="error">{dl.error}</Notice>}
-        <Table rows={dl.data?.deliveries ?? []} rowKey={(d) => d.id} empty="Nenhuma entrega." cols={[
+        <Table loading={dl.loading} error={dl.error} onRetry={dl.reload} rows={dl.data?.deliveries ?? []} rowKey={(d) => d.id} empty="Nenhuma entrega." cols={[
           { head: "Quando", cell: (d) => fmtDate(d.createdAt) }, { head: "Evento", cell: (d) => d.event },
           { head: "Status", cell: (d) => <Badge tone={d.status === "delivered" ? "ok" : d.status === "failed" ? "bad" : "warn"}>{humanize(d.status)}</Badge> },
           { head: "HTTP", align: "right", cell: (d) => d.lastStatusCode ?? "-" }, { head: "Tent.", align: "right", cell: (d) => d.attempts }, { head: "Erro", cell: (d) => d.lastError ?? "" },

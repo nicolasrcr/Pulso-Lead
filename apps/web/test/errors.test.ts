@@ -9,4 +9,11 @@ describe("mensagens de erro", () => {
     expect(errorText(new ApiError(500, "internal_error"))).toBe("Erro no servidor. Tente novamente.");
     expect(errorText(new Error("ECONNREFUSED 10.0.0.1"))).toBe("Falha de conexão.");
   });
+  it("cadastro: diz o que corrigir em vez de 'dados inválidos'", () => {
+    expect(errorText(new ApiError(400, "weak_password"))).toBe("A senha precisa ter pelo menos 10 caracteres.");
+    expect(errorText(new ApiError(409, "email_taken"))).toBe("Já existe uma conta com esse e-mail.");
+    expect(errorText(new ApiError(400, "invalid_email"))).toBe("Confira o e-mail digitado.");
+    expect(errorText(new ApiError(400, "invalid_name"))).toBe("Informe o seu nome.");
+    expect(errorText(new ApiError(400, "outro_codigo"))).toBe("Dados inválidos. Revise os campos."); // fallback por status continua
+  });
 });

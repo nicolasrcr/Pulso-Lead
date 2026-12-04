@@ -1,12 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { cloneElement, isValidElement, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { errorText } from "./errors";
 
 export const box: CSSProperties = { background: "var(--color-surface)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", padding: "var(--space-4)" };
 export function Button({ kind = "primary", className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "danger" }) {
   return <button {...props} className={className ? `ui-button ${className}` : "ui-button"} data-kind={kind} />;
 }
-export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="ui-field"><span>{label}</span>{children}</label>;
+/** Rótulo + campo. `error` e `hint` ficam ligados ao campo por aria-describedby; `error` marca aria-invalid. */
+export function Field({ label, children, error, hint }: { label: string; children: ReactNode; error?: string | null; hint?: string }) {
+  const id = useId();
+  const noteId = error || hint ? `${id}-nota` : undefined;
+  const control = noteId && isValidElement(children)
+    ? cloneElement(children as ReactElement<Record<string, unknown>>, { "aria-describedby": noteId, ...(error ? { "aria-invalid": true } : {}) })
+    : children;
+  return (
+    <label className="ui-field"><span>{label}</span>{control}
+      {error ? <small id={noteId} role="alert" className="ui-field-note" data-kind="error">{error}</small>
+        : hint ? <small id={noteId} className="ui-field-note">{hint}</small> : null}
+    </label>
+  );
 }
 export const inputStyle: CSSProperties = { display: "block", width: "100%", padding: "var(--space-2)", border: "1px solid var(--color-control)", borderRadius: "var(--radius-sm)", font: "inherit", boxSizing: "border-box" };
 export const Input = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} style={{ ...inputStyle, ...p.style }} />;
@@ -28,8 +39,27 @@ export function Notice({ kind = "info", children }: { kind?: "info" | "error" | 
 export function Badge({ children, tone = "muted" }: { children: ReactNode; tone?: "muted" | "ok" | "warn" | "bad" }) {
   return <span className="ui-badge" data-tone={tone}>{children}</span>;
 }
-export function Table<T>({ rows, cols, empty = "Nada por aqui ainda.", rowKey }: { rows: T[]; cols: { head: string; cell: (r: T) => ReactNode; align?: "right" }[]; empty?: string; rowKey: (r: T) => string }) {
-  if (!rows.length) return <Notice>{empty}</Notice>;
+type TableCol<T> = { head: string; cell: (r: T) => ReactNode; align?: "right" };
+/** Tabela com os quatro estados: carregando (esqueleto), erro (com retry), vazio (com ação) e dados. */
+export function Table<T>({ rows, cols, empty = "Nada por aqui ainda.", emptyAction, rowKey, loading, error, onRetry }: {
+  rows: T[]; cols: TableCol<T>[]; empty?: string; emptyAction?: ReactNode; rowKey: (r: T) => string;
+  loading?: boolean; error?: string | null; onRetry?: () => void;
+}) {
+  if (error && !rows.length) return (
+    <div>
+      <Notice kind="error">{error}</Notice>
+      {onRetry && <Button kind="secondary" onClick={onRetry}>Tentar de novo</Button>}
+    </div>
+  );
+  if (loading && !rows.length) return (
+    <div className="ui-table-scroll" aria-busy="true">
+      <table className="ui-table">
+        <thead><tr>{cols.map((c) => <th key={c.head} scope="col" data-align={c.align}>{c.head}</th>)}</tr></thead>
+        <tbody>{[0, 1, 2].map((i) => <tr key={i}>{cols.map((c) => <td key={c.head}><span className="ui-skeleton" /></td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+  if (!rows.length) return <div><Notice>{empty}</Notice>{emptyAction}</div>;
   return (
     <div className="ui-table-scroll">
       <table className="ui-table">

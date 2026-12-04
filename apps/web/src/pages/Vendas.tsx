@@ -21,7 +21,7 @@ export function Vendas({ api, projectId }: PageProps) {
     <div>
       <Notice>Mapeadores PayT/Braip/B4You/Get Envios são provisórios até validarmos payloads reais de cada plataforma.</Notice>
       <Card title="Conectores de venda">
-        <Table rows={con.data?.connectors ?? []} rowKey={(c) => c.id} empty="Nenhum conector." cols={[
+        <Table loading={con.loading} error={con.error} onRetry={con.reload} rows={con.data?.connectors ?? []} rowKey={(c) => c.id} empty="Nenhum conector." cols={[
           { head: "Plataforma", cell: (c) => c.provider }, { head: "Status", cell: (c) => <Badge tone={c.active ? "ok" : "bad"}>{c.active ? "Ativo" : "Inativo"}</Badge> }, { head: "Criado", cell: (c) => fmtDate(c.createdAt) },
         ]} />
         <form onSubmit={(e) => { e.preventDefault(); a1.run(async () => { const r = await api.createConnector(provider); setSecret({ path: r.path, secret: r.secret }); con.reload(); }); }} style={{ display: "flex", gap: "var(--space-3)", alignItems: "end", marginTop: "var(--space-3)" }}>
@@ -53,8 +53,7 @@ export function Vendas({ api, projectId }: PageProps) {
         <Select aria-label="Filtro" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Todos</option><option value="received">Recebidos</option><option value="processed">Processados</option><option value="failed">Falhos</option></Select>
         <Button kind="secondary" disabled={a4.busy} onClick={() => a4.run(async () => { const r = await api.reprocessSales(); ev.reload(); return r; }, "Reprocessamento concluído.")}>Reprocessar pendentes</Button></>}>
         <ActionMsg msg={a4.msg} />
-        {ev.error && <Notice kind="error">{ev.error}</Notice>}
-        <Table rows={ev.data?.events ?? []} rowKey={(e) => e.id} empty="Nenhum evento." cols={[
+        <Table loading={ev.loading} error={ev.error} onRetry={ev.reload} rows={ev.data?.events ?? []} rowKey={(e) => e.id} empty="Nenhum evento." cols={[
           { head: "Recebido", cell: (e) => fmtDate(e.receivedAt) }, { head: "Plataforma", cell: (e) => e.provider }, { head: "Evento", cell: (e) => e.eventId },
           { head: "Status", cell: (e) => <Badge tone={e.status === "processed" ? "ok" : e.status === "failed" ? "bad" : "warn"}>{humanize(e.status)}</Badge> }, { head: "Tentativas", align: "right", cell: (e) => e.attempts },
         ]} />

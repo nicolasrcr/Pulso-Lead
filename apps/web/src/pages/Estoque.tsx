@@ -31,8 +31,7 @@ export function Estoque({ api, projectId, caps }: PageProps) {
           <Button type="submit" disabled={aAct.busy || !Number.isInteger(delta) || delta === 0}>Aplicar</Button>
         </form>}
         <ActionMsg msg={aAct.msg} />
-        {mov.error && <Notice kind="error">{mov.error}</Notice>}
-        <Table rows={mov.data?.movements ?? []} rowKey={(m) => String(m.id)} empty="Sem movimentações." cols={[
+        <Table loading={mov.loading} error={mov.error} onRetry={mov.reload} rows={mov.data?.movements ?? []} rowKey={(m) => String(m.id)} empty="Sem movimentações." cols={[
           { head: "Quando", cell: (m) => fmtDate(m.createdAt) }, { head: "Motivo", cell: (m) => humanize(m.reason) },
           {head:"Autor",cell:m=>m.actorName??m.actorId??"Sem registro"},{head:"Produto",cell:m=>m.productName??"-"},
           { head: "Variação", align: "right", cell: (m) => (m.delta > 0 ? `+${m.delta}` : String(m.delta)) }, { head: "Pedido", cell: (m) => m.orderId?.slice(0, 8) ?? "-" },

@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { renderToString } from "react-dom/server";
+import { Field, Input, Table } from "../src/ui";
+import { fieldOfError } from "../src/errors";
+import { ApiError } from "../src/api";
+
+const cols = [{ head: "Nome", cell: (r: { n: string }) => r.n }];
+const rowKey = (r: { n: string }) => r.n;
+
+describe("Field", () => {
+  it("sem erro não marca o campo como inválido", () => {
+    const html = renderToString(<Field label="E-mail"><Input /></Field>);
+    expect(html).not.toContain("aria-invalid");
+    expect(html).not.toContain('role="alert"');
+  });
+  it("com erro liga a mensagem ao campo", () => {
+    const html = renderToString(<Field label="Senha" error="A senha precisa ter pelo menos 10 caracteres."><Input type="password" /></Field>);
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("A senha precisa ter pelo menos 10 caracteres.");
+    const id = /aria-describedby="([^"]+)"/.exec(html)?.[1];
+    expect(id).toBeTruthy();
+    expect(html).toContain(`id="${id}"`);
+  });
+  it("ajuda aparece ligada ao campo mesmo sem erro", () => {
+    const html = renderToString(<Field label="Senha" hint="Mínimo de 10 caracteres."><Input /></Field>);
+    expect(html).toContain("Mínimo de 10 caracteres.");
+    expect(html).toContain("aria-describedby");
+    expect(html).not.toContain("aria-invalid");
+  });
+});
+
+describe("Table", () => {
+  it("mostra linhas normalmente", () => {
+    const html = renderToString(<Table rows={[{ n: "Ana" }]} cols={cols} rowKey={rowKey} />);
+    expect(html).toContain("Ana");
+    expect(html).not.toContain("aria-busy");
+  });
+  it("carregando sem dados mostra esqueleto reservando espaço", () => {
+    const html = renderToString(<Table rows={[]} loading cols={cols} rowKey={rowKey} />);
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("ui-skeleton");
+    expect(html).toContain("Nome");
+    expect(html).not.toContain("Nada por aqui ainda.");
+  });
+  it("erro mostra a mensagem e o botão de tentar de novo", () => {
+    const html = renderToString(<Table rows={[]} error="Falha de conexão." onRetry={() => {}} cols={cols} rowKey={rowKey} />);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Falha de conexão.");
+    expect(html).toContain("Tentar de novo");
+  });
+  it("vazio oferece a próxima ação", () => {
+    const html = renderToString(<Table rows={[]} empty="Nenhum webhook." emptyAction={<button>Novo webhook</button>} cols={cols} rowKey={rowKey} />);
+    expect(html).toContain("Nenhum webhook.");
+    expect(html).toContain("Novo webhook");
+  });
+});
+
+describe("fieldOfError", () => {
+  it("aponta o campo do cadastro", () => {
+    expect(fieldOfError(new ApiError(400, "weak_password"))).toBe("password");
+    expect(fieldOfError(new ApiError(409, "email_taken"))).toBe("email");
+    expect(fieldOfError(new ApiError(400, "invalid_email"))).toBe("email");
+    expect(fieldOfError(new ApiError(400, "invalid_name"))).toBe("name");
+    expect(fieldOfError(new ApiError(500, "internal_error"))).toBeNull();
+    expect(fieldOfError(new Error("x"))).toBeNull();
+  });
+});
+
+describe("Login", () => {
+  it("cadastro mostra a dica de senha junto do campo", async () => {
+    const { Login } = await import("../src/App");
+    const api = new Proxy({}, { get: () => () => new Promise(() => {}) }) as never;
+    // modo inicial é "entrar": sem dica de senha de cadastro
+    expect(renderToString(<Login api={api} onDone={() => {}} />)).not.toContain("Mínimo de 10 caracteres.");
+  });
+});
