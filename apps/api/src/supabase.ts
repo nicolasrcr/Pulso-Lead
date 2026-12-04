@@ -7,7 +7,7 @@ import { makeEdgeHandler } from "./edge.ts";
 import { makeSecretBox } from "./webhooks/secret-box.ts";
 import { dispatchDue } from "./webhooks/dispatcher.ts";
 import { syncTrackingAll } from "./tracking/sync.ts";
-import { markOverdueAll, refreshAllDashboards } from "./jobs.ts";
+import { markOverdueAll, purgeExpired, refreshAllDashboards } from "./jobs.ts";
 import { withJobLock } from "./job-lock.ts";
 
 declare const Deno: { env: { toObject(): Record<string, string> }; serve(h: (r: Request) => Promise<Response>): void };
@@ -32,6 +32,7 @@ function boot() {
       if (job === "hourly") {
         await run("dashboards", () => refreshAllDashboards(pool, id));
         await run("inadimplencia", () => markOverdueAll(pool, id));
+        await run("limpeza", () => purgeExpired(pool));
         return;
       }
       await run("webhooks", () => dispatchDue(pool, { systemUserId: id, secretBox: makeSecretBox(env.CPF_KEY!) }));

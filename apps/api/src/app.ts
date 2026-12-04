@@ -19,7 +19,7 @@ import { makeCpfVault } from "./auth/cpf-vault.ts";
 import { registerWebhookRoutes } from "./routes/webhooks.ts";
 import { registerImportRoutes } from "./routes/imports.ts";
 import { makeSecretBox } from "./webhooks/secret-box.ts";
-import { makeLimiter } from "./rate-limit.ts";
+import { makeDbLimiter, makeLimiter } from "./rate-limit.ts";
 import { registerConnectorRoutes } from "./routes/connectors.ts";
 import { registerCarrierHookRoutes } from "./routes/carrier-hooks.ts";
 import { registerBackofficeRoutes } from "./routes/backoffice.ts";
@@ -55,11 +55,11 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
 
   // Limites de taxa por IP (login/cadastro e links públicos). Desligado quando `rateLimit` não é informado (testes).
   if (deps.rateLimit) {
-    const auth = makeLimiter(deps.rateLimit.authPerMin, 60_000), pub = makeLimiter(deps.rateLimit.publicPerMin, 60_000);
+    const auth = deps.pool ? makeDbLimiter(deps.pool, deps.rateLimit.authPerMin, 60_000) : makeLimiter(deps.rateLimit.authPerMin, 60_000), pub = makeLimiter(deps.rateLimit.publicPerMin, 60_000);
     app.addHook("onRequest", async (req, reply) => {
       const url = req.url.split("?")[0] ?? "";
       const lim = url === "/v1/auth/login" || url === "/v1/auth/register" ? auth : url.startsWith("/v1/links/") || url.startsWith("/v1/track/") || url.startsWith("/v1/hooks/") ? pub : null;
-      if (lim && !lim.take(`${url.startsWith("/v1/") && lim === pub ? "p" : "a"}:${req.ip}`)) return reply.code(429).header("retry-after", "60").send({ error: "too_many_requests" });
+      if (lim && !(await lim.take(`${url.startsWith("/v1/") && lim === pub ? "p" : "a"}:${req.ip}`))) return reply.code(429).header("retry-after", "60").send({ error: "too_many_requests" });
     });
   }
 

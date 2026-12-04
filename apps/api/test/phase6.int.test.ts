@@ -213,8 +213,10 @@ run("API — webhooks de saída, link de afiliado, rastreio, importação e jobs
 
   it("limite de taxa: login e links públicos", async () => {
     const limited = buildApp({ pool, cpfKey: KEY, rateLimit: { authPerMin: 3, publicPerMin: 2 } });
+    // O limite de login é persistente (banco): cada execução usa uma origem própria para não herdar a janela da anterior.
+    const remoteAddress = `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
     const codes: number[] = [];
-    for (let i = 0; i < 5; i++) codes.push((await limited.inject({ method: "POST", url: "/v1/auth/login", payload: { email: "x@x.co", password: "errada-123456" } })).statusCode);
+    for (let i = 0; i < 5; i++) codes.push((await limited.inject({ method: "POST", url: "/v1/auth/login", remoteAddress, payload: { email: "x@x.co", password: "errada-123456" } })).statusCode);
     expect(codes).toEqual([401, 401, 401, 429, 429]);
     const l = [];
     for (let i = 0; i < 3; i++) l.push((await limited.inject({ method: "GET", url: "/v1/links/x" })).statusCode);

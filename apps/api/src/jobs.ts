@@ -13,6 +13,13 @@ export async function refreshAllDashboards(pool: pg.Pool, systemUserId: string):
 }
 
 /** Marca inadimplentes em todos os projetos (diário). Idempotente. */
+/** Limpeza horária: sessões vencidas e janelas antigas do limite de taxa. */
+export async function purgeExpired(pool: pg.Pool): Promise<{ sessions: number; rateWindows: number }> {
+  const sessions = ((await pool.query("select app.purge_expired_sessions() as n")).rows[0] as { n: number }).n;
+  const rateWindows = ((await pool.query("select app.purge_rate_limits() as n")).rows[0] as { n: number }).n;
+  return { sessions, rateWindows };
+}
+
 export async function markOverdueAll(pool: pg.Pool, systemUserId: string): Promise<number> {
   // Organização suspensa é somente leitura: não há o que marcar (e a escrita seria barrada).
   const ids = await tx(pool, { userId: systemUserId }, async (c) => (await c.query("select id from projects where not app.org_suspended(organization_id)")).rows as { id: string }[]);
