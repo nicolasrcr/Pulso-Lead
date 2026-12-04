@@ -2,7 +2,7 @@ import { Satisfacao } from "./Satisfacao";
 import { fillEmpty, lookupNote, useCepLookup, useCnpjLookup } from "../lookup";
 import { useEffect, useRef, useState } from "react";
 import { isValidCpf } from "@pulso/domain";
-import { exceptionBuckets,posPagoV1 } from "@pulso/templates";
+import { dropTransition, exceptionBuckets, posPagoV1 } from "@pulso/templates";
 import { ApiError, type OrderDetail, OrderRow as OrderRowT } from "../api";
 import { formatBrl } from "../format";
 import { parseBrDateTimeLocal, parseMoneyToCents } from "../rules";
@@ -247,25 +247,92 @@ function OrderResults({
   useEffect(() => {
     if (sel) dialog.current?.showModal();
   }, [sel]);
+  const boardBuckets = query.board === "exceptions" ? exceptionBuckets : posPagoV1.kanban;
+  // Arrastar o card muda o status: a transição sai do template; a API revalida permissão e estado (409 = mudou antes).
+  // Mesma regra do detalhe/API: own_after_delivery só vale para pedido próprio já entregue.
+  const canAxis = (axis: "platform" | "payment", o: OrderRowT) =>
+    caps.includes("orders.status.all") ||
+    (axis === "payment" && caps.includes("billing.status")) ||
+    (!!o.ownAfterDelivery && caps.includes("orders.status.own_after_delivery"));
+  const canDrag = (o: OrderRowT) => canAxis("platform", o) || canAxis("payment", o);
+  const [dragging, setDragging] = useState<OrderRowT | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const move = useAction();
+  const target = (o: OrderRowT | null, bucket: string) => {
+    if (!o) return null;
+    const t = dropTransition(boardBuckets, posPagoV1, o, bucket);
+    return t && canAxis(t.axis, o) ? t : null;
+  };
+  const drop = (o: OrderRowT, bucket: string) => {
+    const t = target(o, bucket);
+    if (!t) return;
+    const to = posPagoV1.axes[t.axis].statuses.find((x) => x.key === t.to);
+    const who = o.customerName ?? o.externalId ?? "pedido";
+    if (to && ["failure", "cancelled"].includes(to.category) && !confirm(`Mover ${who} para ${to.label}?`)) return;
+    move.run(async () => {
+      try {
+        await api.transition(o.id, t.axis, t.from, t.to);
+      } finally {
+        refresh();
+      }
+    }, `${who}: ${t.axis === "payment" ? "pagamento" : "plataforma"} → ${label(t.axis, t.to)}.`);
+  };
   return (
     <>
       {list.error && <Notice kind="error">{list.error}</Notice>}
       {list.loading && <Notice>Carregando pedidos…</Notice>}
+      <ActionMsg msg={move.msg} />
       {view === "board" ? (
-        <div className="orders-board" role="region" aria-label="Quadro de pedidos" tabIndex={0}>
-          {(query.board==="exceptions"?exceptionBuckets:posPagoV1.kanban)
+        <div className="orders-board" role="region" aria-label="Quadro de pedidos" tabIndex={0} data-dragging={dragging ? "" : undefined}>
+          {boardBuckets
             .filter((k) => !query.bucket || k.key === query.bucket)
             .map((k) => {
               const part=columnPages[k.key];
               const cards = part?.rows??rows.filter((o) => o.buckets.includes(k.key));
               const total = counts.find((c) => c.key === k.key)?.count;
+              const accepts = !!target(dragging, k.key);
               return (
-                <section key={k.key}>
+                <section
+                  key={k.key}
+                  data-drop={dragging ? (accepts ? (over === k.key ? "over" : "ok") : "no") : undefined}
+                  onDragOver={(e) => {
+                    if (!accepts) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (over !== k.key) setOver(k.key);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((v) => (v === k.key ? null : v));
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const o = dragging;
+                    setDragging(null);
+                    setOver(null);
+                    if (o) drop(o, k.key);
+                  }}
+                >
                   <h3>
                     {k.label} <span>{total ?? "…"}</span>
                   </h3>
                   {cards.map((o) => (
-                    <button className="order-card" key={o.id} onClick={() => setSel(o.id)}>
+                    <button
+                      className="order-card"
+                      key={o.id}
+                      onClick={() => setSel(o.id)}
+                      draggable={canDrag(o) && !move.busy}
+                      aria-grabbed={dragging?.id === o.id}
+                      title={canDrag(o) ? "Arraste para outra coluna para mudar o status" : undefined}
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", o.id);
+                        setDragging(o);
+                      }}
+                      onDragEnd={() => {
+                        setDragging(null);
+                        setOver(null);
+                      }}
+                    >
                       <strong>{o.customerName ?? o.externalId ?? o.id}</strong>
                       <span>{[o.productName, o.planName].filter(Boolean).join(" · ")}</span>
                       <span>

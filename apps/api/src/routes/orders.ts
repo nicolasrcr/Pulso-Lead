@@ -112,7 +112,8 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
         ret.qty_discarded as "qtyDiscarded",ret.created_at as "returnedAt",ret.id as "returnId",
         case when not pr.private or ${bind(can(g, "products.private.read") || can(g, "products.manage"))} then pr.name end as "productName",
         case when not pr.private or ${bind(can(g, "products.private.read") || can(g, "products.manage"))} then pl.name end as "planName", o.tracking_synced as "trackingSynced", o.tracking_synced_at as "trackingSyncedAt",
-        s.platform_status as platform,s.shipping_status as shipping,s.payment_status as payment
+        s.platform_status as platform,s.shipping_status as shipping,s.payment_status as payment,
+        (o.created_by=${bind(req.userId)}::uuid and s.shipping_status=any(${bind(DELIVERED)}::text[])) as "ownAfterDelivery"
         ${orderJoins} left join app_users author on author.id=o.created_by left join order_returns ret on ret.order_id=o.id where ${where} order by o.created_at desc,o.id desc limit ${bind(limit + 1)}`;
       const fetched = (await c.query(sql, params)).rows as Record<string, any>[];
       const rows = fetched.slice(0, limit);

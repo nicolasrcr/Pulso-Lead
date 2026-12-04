@@ -246,6 +246,15 @@ run("API — catálogo, estoque e pedidos (Postgres real, papel app_user)", () =
     const me = (await get(boss, "/v1/me")).json();
     expect(me.projects.find((p: { id: string }) => p.id === a1).ordersView).toBe("table");
   });
+  it("cartão do quadro: ownAfterDelivery só para o autor e só depois de entregue", async () => {
+    const id = (await order(op1, planA1, { externalId: uniq("own") })).json().id as string;
+    const card = async (h: H) => ((await get(h, "/v1/orders")).json().orders as { id: string; ownAfterDelivery: boolean }[]).find((o) => o.id === id);
+    expect((await card(op1))?.ownAfterDelivery).toBe(false);
+    await admin.query("update order_status set shipping_status='entregue' where order_id=$1", [id]);
+    expect((await card(op1))?.ownAfterDelivery).toBe(true);
+    expect((await card(cobr))?.ownAfterDelivery).toBe(false);
+  });
+
   it("projeta uma entrega frustrada sem perder o estado logístico e reconcilia o recorte",async()=>{
     const ref=uniq("excecao");
     const created=await order(boss,planA1,{externalId:ref});
