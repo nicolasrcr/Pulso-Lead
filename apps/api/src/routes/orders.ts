@@ -339,6 +339,48 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
     });
   });
 
+  // Comparativos da referência V2: semana atual × anterior e mês atual × anterior, no mesmo trecho decorrido
+  // (ex.: seg 00h → agora × seg 00h → mesmo dia/hora da semana passada). Respeita os demais filtros, não o período.
+  app.get<{ Querystring: Record<string, string> }>("/v1/reports/compare", { preHandler: authenticate }, async (req) => {
+    const pid = project(req);
+    const { from: _from, to: _to, ...rest } = req.query ?? {};
+    return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
+      const g = await granteeIn(c, req.userId!, pid);
+      need(g, "reports.read", "dashboard.full", "dashboard.own");
+      const f = orderQuery(rest, pid, can(g, "orders.read_all") ? undefined : req.userId);
+      const frustratedAt = "(select min(e.occurred_at) from order_events e where e.order_id=o.id and e.axis='platform' and e.to_value='frustrado')";
+      const metrics = (w: string) => `
+        count(*) filter (where o.created_at >= ${w}.cs and o.created_at < ${w}.ce)::int as ${w}_orders,
+        coalesce(sum(o.total_cents) filter (where o.created_at >= ${w}.cs and o.created_at < ${w}.ce), 0)::bigint as ${w}_gross,
+        count(*) filter (where s.paid_at >= ${w}.cs and s.paid_at < ${w}.ce)::int as ${w}_paid,
+        coalesce(sum(o.total_cents) filter (where s.paid_at >= ${w}.cs and s.paid_at < ${w}.ce), 0)::bigint as ${w}_paid_value,
+        count(*) filter (where o.scheduled_for between (${w}.cs at time zone 'America/Sao_Paulo')::date and (${w}.ce at time zone 'America/Sao_Paulo')::date)::int as ${w}_scheduled,
+        count(*) filter (where fr.at >= ${w}.cs and fr.at < ${w}.ce)::int as ${w}_frustrated`;
+      const r = (await c.query(
+        `with t as (select now() as n, now() at time zone 'America/Sao_Paulo' as l),
+         wc as (select (date_trunc('week', t.l) at time zone 'America/Sao_Paulo') as cs, t.n as ce from t),
+         wp as (select wc.cs - interval '7 days' as cs, wc.ce - interval '7 days' as ce from wc),
+         mc as (select (date_trunc('month', t.l) at time zone 'America/Sao_Paulo') as cs, t.n as ce from t),
+         mp as (select (date_trunc('month', t.l) - interval '1 month') at time zone 'America/Sao_Paulo' as cs,
+                       least((t.l - interval '1 month') at time zone 'America/Sao_Paulo', date_trunc('month', t.l) at time zone 'America/Sao_Paulo') as ce from t)
+         select ${["wc", "wp", "mc", "mp"].map(metrics).join(",")},
+                wc.cs as wc_start, wp.cs as wp_start, wp.ce as wp_end, mc.cs as mc_start, mp.cs as mp_start, mp.ce as mp_end
+           ${orderJoins} cross join lateral (select ${frustratedAt} as at) fr cross join wc cross join wp cross join mc cross join mp
+          where ${f.where}
+          group by wc.cs, wp.cs, wp.ce, mc.cs, mp.cs, mp.ce`,
+        f.params)).rows[0] as Record<string, unknown> | undefined;
+      const pick = (w: string) => ({
+        orders: Number(r?.[`${w}_orders`] ?? 0), grossCents: Number(r?.[`${w}_gross`] ?? 0), paid: Number(r?.[`${w}_paid`] ?? 0),
+        paidCents: Number(r?.[`${w}_paid_value`] ?? 0), scheduled: Number(r?.[`${w}_scheduled`] ?? 0), frustrated: Number(r?.[`${w}_frustrated`] ?? 0),
+      });
+      return {
+        week: { current: pick("wc"), previous: pick("wp") },
+        month: { current: pick("mc"), previous: pick("mp") },
+        generatedAt: new Date().toISOString(),
+      };
+    });
+  });
+
   app.get("/v1/volume", { preHandler: authenticate }, async (req) => {
     const pid = project(req);
     return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {

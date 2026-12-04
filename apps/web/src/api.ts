@@ -36,6 +36,7 @@ export interface Dashboard {
 /** Endereço externo de uma rota da API: a base configurada (Edge Function) ou, sem ela, a própria origem. */
 export const publicApiUrl = (path: string, base: string | undefined, origin: string) => `${base || origin}${path}`;
 
+export interface CompareWindow { orders: number; grossCents: number; paid: number; paidCents: number; scheduled: number; frustrated: number }
 export interface Attachment { id: string; kind: "image" | "audio"; mime: string; fileName: string; sizeBytes: number; createdAt: string; author?: string | null }
 export interface CepInfo { cep: string; uf: string; city: string; district: string; street: string }
 export interface CnpjInfo { cnpj: string; legalName: string; tradeName: string; status: string; active: boolean; zip: string; uf: string; city: string; district: string; street: string; number: string; complement: string; phone: string }
@@ -127,6 +128,7 @@ export function createApiClient(o: ApiOptions) {
     updateTags:(id:string,tags:string[],previous:string[])=>call("PATCH","/v1/orders/"+id+"/tags",{tags,previous}),
     reportOrders:(cursor?:string,filters:Record<string,string>={})=>call<{orders:OrderRow[];nextCursor:string|null}>(filters.search?"POST":"GET",filters.search?"/v1/reports/orders/search":"/v1/reports/orders"+q({...filters,cursor}),filters.search?{...filters,cursor}:undefined),
     reportSummary: (filters:Record<string,string>) => call<{sent:number;pending:number;failed_delivery:number;frustrated:number;out_for_delivery:number;orders:number;paid:number;delivered:number;overdue:number;returned:number;sample:number;days:number|null;byUf:{uf:string|null;sample:number;days:number}[];byDay:{day:string;orders:number;gross:string;paid:string}[];updatedAt:string}>("GET","/v1/reports/summary"+q(filters)),
+    compare: (filters:Record<string,string>) => call<{week:{current:CompareWindow;previous:CompareWindow};month:{current:CompareWindow;previous:CompareWindow};generatedAt:string}>("GET","/v1/reports/compare"+q(filters)),
     rankings: (filters:Record<string,string>) => call<{more:boolean;rows:{id:string|null;name:string|null;orders:number;gross:string;afterPay:number;prepaid:number;paid:number;frustrated:number;ticketCents:number}[]}>("GET","/v1/rankings"+q(filters)),
     order: (id: string) => call<OrderDetail>("GET", `/v1/orders/${id}`),
     createOrder: (b: { planId: string; affiliateId?: string; totalCents?: number; afterPay?: boolean; scheduledFor?:string; externalId?:string; customer: { name: string; cpf?: string; phone?: string; email?: string; address?: Record<string, string> } }, key?:string) =>
