@@ -71,7 +71,7 @@ export function Login({ api, onDone }: { api: ApiClient; onDone: () => void }) {
           }}>
             <Field label="E-mail"><Input type="email" value={f.email} onChange={set("email")} required autoComplete="username" /></Field>
             {mode === "register" && <Field label="Nome"><Input value={f.name} onChange={set("name")} required /></Field>}
-            <Field label="Senha"><Input type="password" value={f.password} onChange={set("password")} required minLength={mode === "register" ? 8 : undefined} autoComplete={mode === "login" ? "current-password" : "new-password"} /></Field>
+            <Field label="Senha"><Input type="password" value={f.password} onChange={set("password")} required minLength={mode === "register" ? 10 : undefined} maxLength={200} autoComplete={mode === "login" ? "current-password" : "new-password"} /></Field>
             {error && <p role="alert" style={{ color: "var(--color-danger)" }}>{error}</p>}
             <div className="landing-auth-actions">
               <Button type="submit" disabled={busy}>{mode === "login" ? "Entrar" : "Criar conta"}</Button>{" "}
