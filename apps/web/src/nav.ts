@@ -1,4 +1,4 @@
-export type PageKey = "avisos" | "frustracoes" | "devolucoes" | "painel" | "pedidos" | "catalogo" | "estoque" | "afiliados" | "integracoes" | "transportadora" | "webhooks" | "equipe" | "importar" | "exportar" | "backoffice";
+export type PageKey = "avisos" | "frustracoes" | "devolucoes" | "painel" | "pedidos" | "leads" | "catalogo" | "estoque" | "afiliados" | "integracoes" | "transportadora" | "webhooks" | "equipe" | "importar" | "exportar" | "backoffice";
 export interface PageDef { key: PageKey; label: string }
 interface Rule extends PageDef { anyOf?: string[]; needsProject: boolean; platformOnly?: boolean }
 
@@ -6,6 +6,7 @@ interface Rule extends PageDef { anyOf?: string[]; needsProject: boolean; platfo
 const RULES: Rule[] = [
   { key: "painel", label: "Painel", needsProject: true },
   { key: "pedidos", label: "Pedidos", anyOf: ["orders.read_all", "orders.create", "orders.edit", "dashboard.own","dashboard.full","reports.read"], needsProject: true },
+  { key: "leads", label: "Leads", anyOf: ["orders.read_all", "orders.create", "orders.edit", "dashboard.full"], needsProject: true },
   {key:"frustracoes",label:"Frustrações",anyOf:["orders.read_all","orders.edit","dashboard.own","reports.read"],needsProject:true},
   {key:"devolucoes",label:"Devoluções",anyOf:["orders.read_all","orders.edit","reports.read"],needsProject:true},
   { key: "catalogo", label: "Catálogo", anyOf: ["products.manage"], needsProject: true },

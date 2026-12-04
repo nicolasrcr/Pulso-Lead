@@ -1,3 +1,4 @@
+import { Satisfacao } from "./Satisfacao";
 import { useEffect, useRef, useState } from "react";
 import { isValidCpf } from "@pulso/domain";
 import { exceptionBuckets,posPagoV1 } from "@pulso/templates";
@@ -439,6 +440,7 @@ function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api
         </div>
         <h3>Pagamento</h3><p>{label("payment",o.payment)} {o.paidAt && fmtDate(o.paidAt)}</p>
         <h3>Transporte</h3><p>{label("shipping",o.shipping)} {o.deliveredAt && fmtDate(o.deliveredAt)}</p>
+        {o.deliveredAt && (can("orders.edit") || can("orders.read_all")) && <Satisfacao api={api} id={id} />}
         {o.trackingCode && <p><JtBadge /> · {o.trackingCode}{o.weights?.[0] && ` · peso aferido ${(o.weights[0].weightGrams / 1000).toLocaleString("pt-BR")} kg`}</p>}
         {o.platform === "em_analise" && <p role="status">Pedido em pré-análise (Reportado). Estoque e envio são liberados depois que ele for autorizado.</p>}
         {can("orders.edit") && o.platform !== "em_analise" && <Shipment api={api} id={id} onDone={refresh} />}

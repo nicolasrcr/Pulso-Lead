@@ -93,6 +93,7 @@ export function Login({ api, onDone }: { api: ApiClient; onDone: () => void }) {
 // Páginas carregadas sob demanda: o bundle inicial traz só login, shell e painel.
 const page = <K extends string>(load: () => Promise<Record<K, ComponentType<PageProps>>>, name: K) => lazy(async () => ({ default: (await load())[name] }));
 const Pedidos = page(() => import("./pages/Pedidos"), "Pedidos");
+const Leads = page(() => import("./pages/Leads"), "Leads");
 const Avisos=page(()=>import("./pages/Avisos"),"Avisos");
 const Frustracoes=lazy(async()=>({default:(await import("./pages/Pedidos")).Frustracoes}));
 const Devolucoes=lazy(async()=>({default:(await import("./pages/Pedidos")).Devolucoes}));
@@ -108,7 +109,7 @@ const Exportar = page(() => import("./pages/Exportar"), "Exportar");
 const Backoffice = page(() => import("./pages/Backoffice"), "Backoffice");
 
 const PAGES: Record<PageKey, (p: PageProps) => ReactNode> = {
-  painel: (p) => <Painel api={p.api} projectId={p.projectId} caps={p.caps} />, pedidos: Pedidos, avisos:Avisos,frustracoes:Frustracoes,devolucoes:Devolucoes, catalogo: Catalogo, estoque: Estoque, afiliados: Afiliados,
+  painel: (p) => <Painel api={p.api} projectId={p.projectId} caps={p.caps} />, pedidos: Pedidos, leads: Leads, avisos:Avisos,frustracoes:Frustracoes,devolucoes:Devolucoes, catalogo: Catalogo, estoque: Estoque, afiliados: Afiliados,
   integracoes: Vendas, transportadora: Transportadora, webhooks: Webhooks, equipe: Equipe, importar: Importar, exportar: Exportar, backoffice: Backoffice,
 };
 

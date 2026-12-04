@@ -17,6 +17,13 @@ const BY_CODE: Record<string, string> = {
   email_taken: "Já existe uma conta com esse e-mail.",
   invalid_email: "Confira o e-mail digitado.",
   invalid_name: "Informe o seu nome.",
+  not_delivered: "A pesquisa de satisfação só vale para pedido já entregue.",
+  invalid_score: "A nota precisa ser um número inteiro de 0 a 10.",
+  invalid_comment: "O comentário pode ter até 500 caracteres.",
+  invalid_source: "Origem inválida: use letras minúsculas, números, hífen ou sublinhado (até 40 caracteres).",
+  invalid_affiliate: "Afiliado não encontrado neste projeto.",
+  invalid_order: "Pedido não encontrado neste projeto.",
+  invalid_status: "Status de lead inválido.",
   invalid_url: "URL inválida: use https e um endereço público.",
 };
 const BY_STATUS: Record<number, string> = {

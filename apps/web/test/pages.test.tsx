@@ -8,6 +8,8 @@ import { Equipe } from "../src/pages/Equipe";
 import { Estoque } from "../src/pages/Estoque";
 import { Exportar } from "../src/pages/Exportar";
 import { Importar } from "../src/pages/Importar";
+import { Leads } from "../src/pages/Leads";
+import { Satisfacao } from "../src/pages/Satisfacao";
 import { Painel } from "../src/pages/Painel";
 import { Pedidos } from "../src/pages/Pedidos";
 import { Transportadora } from "../src/pages/Transportadora";
@@ -24,6 +26,8 @@ describe("telas (SSR smoke)", () => {
   const cases: [string, () => string, string][] = [
     ["Painel", () => renderToString(<Painel api={api} projectId="p1" caps={props.caps} />), "Kanban"],
     ["Pedidos", () => renderToString(<Pedidos {...props} />), "Novo pedido"],
+    ["Leads", () => renderToString(<Leads {...props} />), "Novo lead"],
+    ["Satisfação", () => renderToString(<Satisfacao api={api} id="o1" />), "Nota de 0 a 10"],
     ["Catálogo", () => renderToString(<Catalogo {...props} />), "Novo plano"],
     ["Estoque", () => renderToString(<Estoque {...props} />), "Novo item"],
     ["Afiliados", () => renderToString(<Afiliados {...props} />), "Link de checkout"],
@@ -38,6 +42,11 @@ describe("telas (SSR smoke)", () => {
   ];
   for (const [name, render, text] of cases) it(`${name} renderiza`, () => expect(render()).toContain(text));
 
+  it("sem permissão de escrita, Leads só lista (sem formulário nem troca de status)", () => {
+    const html = renderToString(<Leads {...props} caps={["dashboard.full"]} />);
+    expect(html).toContain("Leads");
+    expect(html).not.toContain("Novo lead");
+  });
   it("sem permissão, Catálogo não mostra formulários", () => {
     const html = renderToString(<Catalogo {...props} caps={[]} />);
     expect(html).not.toContain("Novo plano");
