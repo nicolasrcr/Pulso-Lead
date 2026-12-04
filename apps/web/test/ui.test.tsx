@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToString } from "react-dom/server";
-import { Field, Input, Table } from "../src/ui";
+import { Field, Input, PasswordInput, Table } from "../src/ui";
 import { fieldOfError } from "../src/errors";
 import { ApiError } from "../src/api";
 
@@ -108,5 +108,20 @@ describe("Button ocupado", () => {
     const off = renderToString(<Button>Salvar</Button>);
     expect(off).not.toContain("aria-busy");
     expect(off).not.toContain("disabled");
+  });
+});
+
+describe("PasswordInput", () => {
+  it("começa oculto, com botão acessível de mostrar senha", () => {
+    const html = renderToString(<PasswordInput value="segredo" onChange={() => {}} />);
+    expect(html).toContain('type="password"');
+    expect(html).toContain('aria-label="Mostrar senha"');
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain('type="button"');
+  });
+  it("dentro do Field, o erro fica ligado ao input (não ao botão)", () => {
+    const html = renderToString(<Field label="Senha" error="Senha incorreta."><PasswordInput /></Field>);
+    expect(html).toMatch(/<input[^>]*aria-invalid="true"/);
+    expect(html).toMatch(/<input[^>]*aria-describedby=/);
   });
 });

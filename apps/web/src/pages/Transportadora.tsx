@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ActionMsg, Badge, Button, Card, Field, Input, Notice, Select, Table, useAction, useLoad } from "../ui";
+import { ActionMsg, Badge, Button, Card, Field, Input, Notice, PasswordInput, Select, Table, useAction, useLoad } from "../ui";
 import { JtBadge } from "../jt";
 import type { PageProps } from "./types";
 import { fillEmpty, lookupNote, useCepLookup, useCnpjLookup } from "../lookup";
@@ -22,6 +22,7 @@ export function Transportadora({ api, projectId }: PageProps) {
   const note = (k: keyof typeof empty) => k === "taxNumber" ? (cnpj.status === "ok" && inactive ? { error: `Situação na Receita: ${inactive}` } : lookupNote(cnpj, "CNPJ")) : k === "postCode" ? lookupNote(cep, "CEP") : {};
   const ok = Object.entries(f).every(([k, v]) => k === "isDefault" || String(v).trim() !== "") && /^\d{8}$/.test(f.postCode.replace(/\D/g, ""));
   const text = (k: keyof typeof empty, label: string, extra?: object) => <Field label={label} {...note(k)}><Input value={String(f[k])} onChange={set(k)} {...extra} /></Field>;
+  const secret = (k: keyof typeof empty, label: string) => <Field label={label}><PasswordInput value={String(f[k])} onChange={set(k)} autoComplete="off" /></Field>;
   return (
     <div>
       <Card title="Transportadoras">
@@ -37,7 +38,7 @@ export function Transportadora({ api, projectId }: PageProps) {
           setF(empty); list.reload();
         }, "Conta salva."); }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: "var(--space-3)" }}>
-            {text("customerCode", "Customer code")}{text("password", "Senha", { type: "password", autoComplete: "off" })}{text("apiAccount", "API account")}{text("privateKey", "Private key", { type: "password", autoComplete: "off" })}
+            {text("customerCode", "Customer code")}{secret("password", "Senha")}{text("apiAccount", "API account")}{secret("privateKey", "Private key")}
             <Field label="Ambiente"><Select value={f.env} onChange={set("env")}><option value="homolog">Homologação</option><option value="production">Produção</option></Select></Field>
             {text("taxNumber", "CNPJ", { inputMode: "numeric" })}{text("name", "Nome do remetente")}{text("company", "Empresa")}{text("phone", "Telefone")}{text("postCode", "CEP", { inputMode: "numeric" })}{text("prov", "UF", { maxLength: 2 })}{text("city", "Cidade")}{text("area", "Bairro")}{text("street", "Rua")}{text("streetNumber", "Número")}
           </div>
