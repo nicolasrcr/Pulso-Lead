@@ -14,10 +14,11 @@ export async function refreshAllDashboards(pool: pg.Pool, systemUserId: string):
 
 /** Marca inadimplentes em todos os projetos (diário). Idempotente. */
 /** Limpeza horária: sessões vencidas e janelas antigas do limite de taxa. */
-export async function purgeExpired(pool: pg.Pool): Promise<{ sessions: number; rateWindows: number }> {
+export async function purgeExpired(pool: pg.Pool): Promise<{ sessions: number; rateWindows: number; lookups: number }> {
   const sessions = ((await pool.query("select app.purge_expired_sessions() as n")).rows[0] as { n: number }).n;
   const rateWindows = ((await pool.query("select app.purge_rate_limits() as n")).rows[0] as { n: number }).n;
-  return { sessions, rateWindows };
+  const lookups = ((await pool.query("select app.purge_lookup_cache() as n")).rows[0] as { n: number }).n;
+  return { sessions, rateWindows, lookups };
 }
 
 export async function markOverdueAll(pool: pg.Pool, systemUserId: string): Promise<number> {
