@@ -8,7 +8,7 @@ export interface ApiOptions { baseUrl: string; fetch?: typeof fetch; store: Toke
 export interface Me {
   user: { id: string; email: string; name: string; platformAdmin: boolean };
   memberships: { id: string; organizationId: string; projectId: string | null; role: string; status: "pending" | "approved"; capabilities: string[] }[];
-  projects: { id: string; organizationId: string; name: string;identity?:{name:string;color:string}|null;ordersView?:"board"|"table" }[];
+  projects: { id: string; organizationId: string; name: string;identity?:{name:string;color:string}|null;ordersView?:"board"|"table"; overdueDays?: number }[];
   capabilities: Record<string, string[]>;
 }
 
@@ -106,6 +106,7 @@ export function createApiClient(o: ApiOptions) {
     uploadAttachment: (orderId: string, file: File) => call<Attachment>("POST", `/v1/orders/${orderId}/attachments?name=${encodeURIComponent(file.name)}`, file),
     async attachmentBlob(id: string) { return (await raw("GET", `/v1/attachments/${id}`)).blob(); },
     deleteAttachment: (id: string) => call<void>("DELETE", `/v1/attachments/${id}`),
+    setOverdueDays: (projectId2: string, days: number) => call<void>("PUT", `/v1/projects/${projectId2}/overdue-days`, { days }),
     lookupCep: (cep: string) => call<Lookup<CepInfo>>("GET", `/v1/lookup/cep/${encodeURIComponent(cep)}`),
     lookupCnpj: (cnpj: string) => call<Lookup<CnpjInfo>>("GET", `/v1/lookup/cnpj/${encodeURIComponent(cnpj)}`),
 
@@ -190,6 +191,8 @@ export function createApiClient(o: ApiOptions) {
     applyProfile:(id:string,p:PermissionProfile)=>call("POST","/v1/memberships/"+id+"/profile",{profileId:p.id,version:p.version}),
     approveMembership: (id: string, preset: string) => call<void>("POST", `/v1/memberships/${id}/approve`, { preset }),
     rejectMembership: (id: string) => call<void>("POST", `/v1/memberships/${id}/reject`, {}),
+    addTeamMember: (b: { email: string; name: string; password?: string; role: "org_admin" | "project_admin" | "operator" | "affiliate"; preset?: string; profileId?: string; profileVersion?: number }) =>
+      call<{ membershipId: string; userId: string; createdUser: boolean }>("POST", "/v1/team", b),
 
     // Importação
     importCsv: (csv: string, source = "csv") => call<{ id: string; stats: ImportStats }>("POST", "/v1/imports", { csv, source }),

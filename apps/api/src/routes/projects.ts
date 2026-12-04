@@ -37,6 +37,15 @@ export function registerProjectRoutes(app: FastifyInstance, pool: pg.Pool, authe
     return reply.code(204).send();
   });
 
+  // Prazo para frustração (dias após a entrega sem pagamento), por projeto. Só admin; o banco audita.
+  app.put<{Params:{id:string};Body:{days:number}}>("/v1/projects/:id/overdue-days",{preHandler:authenticate},async(req,reply)=>{
+    const {id}=req.params, days=req.body?.days;
+    if(!req.projectId || req.projectId!==id) return reply.code(400).send({error:"invalid_project_id"});
+    if(!Number.isInteger(days) || days<1 || days>180) return reply.code(400).send({error:"invalid_days"});
+    await tx(pool,{userId:req.userId!,projectId:id},async c=>{await c.query("select app.set_overdue_grace_days($1,$2)",[id,days]);});
+    return reply.code(204).send();
+  });
+
   // Equipe do projeto: exige users.manage NO PROJETO (checado no servidor) e o RLS filtra as linhas.
   app.get<{ Params: { id: string } }>("/v1/projects/:id/members", { preHandler: authenticate }, async (req, reply) => {
     const { id } = req.params;

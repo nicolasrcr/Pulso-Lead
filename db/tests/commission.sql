@@ -5,8 +5,8 @@ begin;
 insert into activity_templates (key, version, definition) values ('pos-pago', 1, '{}') on conflict do nothing;
 insert into organizations (id, name, slug) values ('00000000-0000-0000-0000-0000000000d0','Org D','org-d-c');
 insert into projects (id, organization_id, name, template_key, template_version, settings) values
-  ('00000000-0000-0000-0000-0000000000d1','00000000-0000-0000-0000-0000000000d0','D1','pos-pago',1,'{"overdue_grace_days": 10}'),
-  ('00000000-0000-0000-0000-0000000000d2','00000000-0000-0000-0000-0000000000d0','D2','pos-pago',1,'{"overdue_grace_days": 10}');
+  ('00000000-0000-0000-0000-0000000000d1','00000000-0000-0000-0000-0000000000d0','D1','pos-pago',1,'{"overdue_grace_days": 15}'),
+  ('00000000-0000-0000-0000-0000000000d2','00000000-0000-0000-0000-0000000000d0','D2','pos-pago',1,'{"overdue_grace_days": 15}');
 insert into app_users (id, email, name, platform_admin) values
   ('00000000-0000-0000-0000-0000000000f1','plat@c.test','Plataforma', true),
   ('00000000-0000-0000-0000-00000000d01a','op@d1.c.test','Operador D1', false),
