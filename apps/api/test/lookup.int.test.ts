@@ -52,6 +52,7 @@ run("API — consulta de CEP/CNPJ com cache (Postgres real, papel app_user)", ()
     expect(a.json()).toMatchObject({ source: "brasilapi", cached: false, stale: false, data: { uf: "MS", street: "Rua Bem Querer" } });
     const b = await get(`/v1/lookup/cep/${CEP}`);
     expect(b.json()).toMatchObject({ cached: true, stale: false, data: { city: "Campo Grande" } });
+    expect(b.headers["cache-control"]).toBe("private, max-age=3600");
     expect(calls).toHaveLength(1);
     const c = await get(`/v1/lookup/cnpj/50.250.071%2F0001-10`);
     expect(c.json()).toMatchObject({ cached: false, data: { legalName: "MGA OUTLIER DIGITAL LTDA", active: true } });
@@ -62,12 +63,15 @@ run("API — consulta de CEP/CNPJ com cache (Postgres real, papel app_user)", ()
     const r = await get(`/v1/lookup/cep/${CEP}`);
     expect(r.statusCode).toBe(200);
     expect(r.json()).toMatchObject({ cached: true, stale: true, data: { uf: "MS" } });
+    expect(r.headers["cache-control"]).toBe("no-store");
     expect(calls.length).toBeGreaterThan(0);
     mode = "ok";
   });
   it("sem cache e provedores fora do ar: 503", async () => {
     mode = "down";
-    expect((await get("/v1/lookup/cep/70070110")).json()).toEqual({ error: "lookup_unavailable" });
+    const r = await get("/v1/lookup/cep/70070110");
+    expect(r.json()).toEqual({ error: "lookup_unavailable" });
+    expect(r.headers["cache-control"]).toBe("no-store");
     mode = "ok";
   });
   it("limite por usuário", async () => {

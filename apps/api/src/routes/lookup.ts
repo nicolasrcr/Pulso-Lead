@@ -35,6 +35,9 @@ export function registerLookupRoutes(app: FastifyInstance, pool: pg.Pool, authen
     }
   }
 
+  // Só resposta boa e atual pode ficar no cache do navegador; erro, "não encontrado" e dado stale nunca.
+  const cacheControl = (r: { status: number; body: { stale?: boolean } }) => (r.status === 200 && !r.body.stale ? "private, max-age=3600" : "no-store");
+
   const guard = { preHandler: [authenticate, async (req: any, reply: any) => {
     if (!(await limiter.take(`l:${req.userId}`))) return reply.code(429).header("retry-after", "60").send({ error: "too_many_requests" });
   }] };
@@ -43,13 +46,13 @@ export function registerLookupRoutes(app: FastifyInstance, pool: pg.Pool, authen
     const cep = normalizeCep(req.params.cep);
     if (!isValidCep(cep)) return reply.code(400).send({ error: "invalid_cep" });
     const r = await resolve(`cep:${cep}`, () => lookupCep(f, cep));
-    return reply.code(r.status).header("cache-control", "private, max-age=3600").send(r.body);
+    return reply.code(r.status).header("cache-control", cacheControl(r)).send(r.body);
   });
 
   app.get<{ Params: { cnpj: string } }>("/v1/lookup/cnpj/:cnpj", guard, async (req, reply) => {
     const cnpj = normalizeCnpj(req.params.cnpj);
     if (!isValidCnpj(cnpj)) return reply.code(400).send({ error: "invalid_cnpj" });
     const r = await resolve(`cnpj:${cnpj}`, () => lookupCnpj(f, cnpj));
-    return reply.code(r.status).header("cache-control", "private, max-age=3600").send(r.body);
+    return reply.code(r.status).header("cache-control", cacheControl(r)).send(r.body);
   });
 }
