@@ -16,6 +16,7 @@ import { registerCommissionRoutes } from "./routes/commission.ts";
 import { registerDashboardRoutes } from "./routes/dashboard.ts";
 import { registerLeadRoutes } from "./routes/leads.ts";
 import { registerSatisfactionRoutes } from "./routes/satisfaction.ts";
+import { registerAttachmentRoutes } from "./routes/attachments.ts";
 import { registerLookupRoutes, type LookupDeps } from "./routes/lookup.ts";
 import { registerOrderRoutes } from "./routes/orders.ts";
 import { makeCpfVault } from "./auth/cpf-vault.ts";
@@ -118,6 +119,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     registerCarrierHookRoutes(app, pool, authenticate, { box: integrationBox, carriers, systemUserId: deps.systemUserId });
     registerOrderRoutes(app, pool, authenticate, makeCpfVault(deps.cpfKey ?? ""));
     registerLookupRoutes(app, pool, authenticate, deps.lookup);
+    registerAttachmentRoutes(app, pool, authenticate);
   }
   return app;
 }
