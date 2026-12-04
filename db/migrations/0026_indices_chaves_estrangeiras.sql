@@ -1,0 +1,33 @@
+-- Chaves estrangeiras que a aplicação junta, filtra ou apaga em cascata ganham índice (advisor do Supabase: unindexed_foreign_keys).
+-- organization_id fica de fora, exceto em memberships: o acesso é por project_id e a organização raramente é apagada.
+create index if not exists affiliate_email_links_affiliate_id_idx on affiliate_email_links (affiliate_id);
+create index if not exists affiliates_project_id_idx on affiliates (project_id);
+create index if not exists affiliates_user_id_idx on affiliates (user_id);
+create index if not exists api_credentials_project_id_idx on api_credentials (project_id);
+create index if not exists audit_log_project_id_idx on audit_log (project_id);
+create index if not exists carrier_accounts_project_id_idx on carrier_accounts (project_id);
+create index if not exists commission_ledger_project_id_idx on commission_ledger (project_id);
+create index if not exists external_product_links_plan_id_idx on external_product_links (plan_id);
+create index if not exists import_batches_project_id_idx on import_batches (project_id);
+create index if not exists memberships_organization_id_idx on memberships (organization_id);
+create index if not exists memberships_project_id_idx on memberships (project_id);
+create index if not exists notice_reads_user_id_idx on notice_reads (user_id);
+create index if not exists order_events_project_id_idx on order_events (project_id);
+create index if not exists order_returns_project_id_idx on order_returns (project_id);
+create index if not exists orders_affiliate_id_idx on orders (affiliate_id);
+create index if not exists orders_carrier_account_id_idx on orders (carrier_account_id);
+create index if not exists orders_customer_id_idx on orders (customer_id);
+create index if not exists orders_import_batch_id_idx on orders (import_batch_id);
+create index if not exists orders_plan_id_idx on orders (plan_id);
+create index if not exists outbound_webhooks_project_id_idx on outbound_webhooks (project_id);
+create index if not exists product_plans_product_id_idx on product_plans (product_id);
+create index if not exists product_plans_project_id_idx on product_plans (project_id);
+create index if not exists products_project_id_idx on products (project_id);
+create index if not exists sale_connectors_project_id_idx on sale_connectors (project_id);
+create index if not exists sessions_user_id_idx on sessions (user_id);
+create index if not exists shipment_weights_order_id_idx on shipment_weights (order_id);
+create index if not exists stock_movements_project_id_idx on stock_movements (project_id);
+create index if not exists subscriptions_plan_id_idx on subscriptions (plan_id);
+create index if not exists usage_counters_project_id_idx on usage_counters (project_id);
+create index if not exists webhook_deliveries_project_id_idx on webhook_deliveries (project_id);
+create index if not exists webhook_deliveries_webhook_id_idx on webhook_deliveries (webhook_id);
