@@ -249,16 +249,19 @@ function OrderResults({
   }, [sel]);
   const boardBuckets = query.board === "exceptions" ? exceptionBuckets : posPagoV1.kanban;
   // Arrastar o card muda o status: a transição sai do template; a API revalida permissão e estado (409 = mudou antes).
-  const allAxes = caps.includes("orders.status.all") || caps.includes("orders.status.own_after_delivery");
-  const canAxis = (axis: "platform" | "payment") => allAxes || (axis === "payment" && caps.includes("billing.status"));
-  const canDrag = canAxis("platform") || canAxis("payment");
+  // Mesma regra do detalhe/API: own_after_delivery só vale para pedido próprio já entregue.
+  const canAxis = (axis: "platform" | "payment", o: OrderRowT) =>
+    caps.includes("orders.status.all") ||
+    (axis === "payment" && caps.includes("billing.status")) ||
+    (!!o.ownAfterDelivery && caps.includes("orders.status.own_after_delivery"));
+  const canDrag = (o: OrderRowT) => canAxis("platform", o) || canAxis("payment", o);
   const [dragging, setDragging] = useState<OrderRowT | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const move = useAction();
   const target = (o: OrderRowT | null, bucket: string) => {
     if (!o) return null;
     const t = dropTransition(boardBuckets, posPagoV1, o, bucket);
-    return t && canAxis(t.axis) ? t : null;
+    return t && canAxis(t.axis, o) ? t : null;
   };
   const drop = (o: OrderRowT, bucket: string) => {
     const t = target(o, bucket);
@@ -317,9 +320,9 @@ function OrderResults({
                       className="order-card"
                       key={o.id}
                       onClick={() => setSel(o.id)}
-                      draggable={canDrag && !move.busy}
+                      draggable={canDrag(o) && !move.busy}
                       aria-grabbed={dragging?.id === o.id}
-                      title={canDrag ? "Arraste para outra coluna para mudar o status" : undefined}
+                      title={canDrag(o) ? "Arraste para outra coluna para mudar o status" : undefined}
                       onDragStart={(e) => {
                         e.dataTransfer.effectAllowed = "move";
                         e.dataTransfer.setData("text/plain", o.id);
