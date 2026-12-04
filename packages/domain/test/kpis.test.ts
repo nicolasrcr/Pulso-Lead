@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { summarize, type DashRow } from "../src/dashboard";
-import { averageRounded, npsScore, affiliateRetention, leadKpis, isValidScore } from "../src/kpis";
+import { averageRounded, npsScore, npsFromCounts, affiliateRetention, leadKpis, leadKpisFromTotals, isValidScore } from "../src/kpis";
 
 const row = (o: Partial<DashRow> = {}): DashRow => ({ orders: 0, grossCents: 0, paid: 0, paidCents: 0, delivered: 0, lost: 0, returned: 0, overdue: 0, ...o });
 
@@ -23,6 +23,12 @@ describe("kpis: médias em centavos inteiros", () => {
     const s = summarize([row({ openCents: 1_000, openOrders: 1 }), row({ openCents: 2_500, openOrders: 2 })]);
     expect(s.kpis.pipelineCents).toBe(3_500);
     expect(s.kpis.pipelineOrders).toBe(3);
+  });
+  it("resumos podem ser somados de novo (consolidado de projetos) sem perder ciclo e pipeline", () => {
+    const a = summarize([row({ orders: 2, cycleDaysSum: 10, cycleOrders: 2, openCents: 700, openOrders: 1 })]);
+    const b = summarize([row({ orders: 1, cycleDaysSum: 2, cycleOrders: 1, openCents: 300, openOrders: 1 })]);
+    const t = summarize([a, b]);
+    expect(t.kpis).toMatchObject({ cycleDaysX10: 40, pipelineCents: 1000, pipelineOrders: 2 });
   });
   it("sem dados, tudo zero (sem NaN) e campos opcionais ausentes valem zero", () => {
     expect(summarize([]).kpis).toEqual({ ticketCents: 0, paidTicketCents: 0, cycleDaysX10: 0, pipelineCents: 0, pipelineOrders: 0 });
@@ -72,5 +78,15 @@ describe("kpis: leads", () => {
   it("vazio = zeros", () => expect(leadKpis([])).toEqual({ total: 0, converted: 0, lost: 0, contacted: 0, conversionBps: 0, lostBps: 0, avgResponseMinutes: 0 }));
   it("contato antes da criação (relógio torto) conta como 0 min, nunca negativo", () => {
     expect(leadKpis([{ status: "novo", createdAtMs: T(10), firstContactAtMs: T(5) }]).avgResponseMinutes).toBe(0);
+  });
+});
+
+describe("kpis: versões a partir de totais agregados", () => {
+  it("npsFromCounts = npsScore sobre as mesmas notas", () => {
+    expect(npsFromCounts(4, 2, 2)).toEqual(npsScore([10, 9, 9, 10, 8, 7, 6, 0]));
+  });
+  it("leadKpisFromTotals calcula taxas e resposta média", () => {
+    expect(leadKpisFromTotals({ total: 4, converted: 1, lost: 1, contacted: 3, responseMsSum: 45 * 60_000 }))
+      .toEqual({ total: 4, converted: 1, lost: 1, contacted: 3, conversionBps: 2500, lostBps: 2500, avgResponseMinutes: 15 });
   });
 });

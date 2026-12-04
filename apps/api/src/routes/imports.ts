@@ -48,6 +48,7 @@ export function registerImportRoutes(app: FastifyInstance, pool: pg.Pool, authen
           if (!r.created) stats.duplicates++;
           else {
             stats.created++;
+            await c.query("update orders set source = 'import' where id = $1", [r.id]);
             if (v.paid) {
               await c.query("select app.transition_order($1,'payment','sem_status','pendente',now(),$2)", [r.id, req.userId]);
               await c.query("select app.transition_order($1,'payment','pendente','pago',now(),$2)", [r.id, req.userId]);

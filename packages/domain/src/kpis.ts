@@ -14,7 +14,12 @@ export function npsScore(scores: readonly number[]): NpsResult {
   for (const s of scores) {
     if (s >= 9) promoters++; else if (s >= 7) passives++; else detractors++;
   }
-  const responses = scores.length;
+  return npsFromCounts(promoters, passives, detractors);
+}
+
+/** Mesmo cálculo a partir de contagens já agregadas no banco. */
+export function npsFromCounts(promoters: number, passives: number, detractors: number): NpsResult {
+  const responses = promoters + passives + detractors;
   const nps = responses === 0 ? 0 : Math.round(((promoters - detractors) * 100) / responses);
   return { responses, promoters, passives, detractors, nps };
 }
@@ -42,15 +47,20 @@ export interface LeadInput { status: string; createdAtMs: number; firstContactAt
 export interface LeadKpis { total: number; converted: number; lost: number; contacted: number; conversionBps: number; lostBps: number; avgResponseMinutes: number }
 
 export function leadKpis(leads: readonly LeadInput[]): LeadKpis {
-  let converted = 0, lost = 0, contacted = 0, respMs = 0;
+  let converted = 0, lost = 0, contacted = 0, responseMsSum = 0;
   for (const l of leads) {
     if (l.status === "convertido") converted++;
     if (l.status === "perdido") lost++;
-    if (l.firstContactAtMs !== null) { contacted++; respMs += Math.max(0, l.firstContactAtMs - l.createdAtMs); }
+    if (l.firstContactAtMs !== null) { contacted++; responseMsSum += Math.max(0, l.firstContactAtMs - l.createdAtMs); }
   }
+  return leadKpisFromTotals({ total: leads.length, converted, lost, contacted, responseMsSum });
+}
+
+/** Mesmo cálculo a partir de totais já agregados no banco (responseMsSum: soma do tempo até o 1º contato, só de quem teve contato). */
+export function leadKpisFromTotals(t: { total: number; converted: number; lost: number; contacted: number; responseMsSum: number }): LeadKpis {
   return {
-    total: leads.length, converted, lost, contacted,
-    conversionBps: rateBps(converted, leads.length), lostBps: rateBps(lost, leads.length),
-    avgResponseMinutes: averageRounded(respMs / 60_000, contacted),
+    total: t.total, converted: t.converted, lost: t.lost, contacted: t.contacted,
+    conversionBps: rateBps(t.converted, t.total), lostBps: rateBps(t.lost, t.total),
+    avgResponseMinutes: averageRounded(t.responseMsSum / 60_000, t.contacted),
   };
 }

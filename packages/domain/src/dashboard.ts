@@ -31,7 +31,7 @@ export function summarize(rows: readonly DashRow[]): DashSummary {
     t.delivered += r.delivered; t.lost += r.lost; t.returned += r.returned; t.overdue += r.overdue;
   }
   return {
-    ...t,
+    ...t, cycleDaysSum: cycleDays, cycleOrders, openCents, openOrders,
     rates: {
       conversionBps: rateBps(t.paid, t.orders), deliveryBps: rateBps(t.delivered, t.orders),
       returnBps: rateBps(t.returned, t.orders), lossBps: rateBps(t.lost, t.orders),
