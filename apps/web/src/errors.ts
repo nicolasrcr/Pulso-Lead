@@ -25,13 +25,24 @@ const BY_CODE: Record<string, string> = {
   invalid_order: "Pedido não encontrado neste projeto.",
   invalid_status: "Status de lead inválido.",
   invalid_url: "URL inválida: use https e um endereço público.",
+  unsupported_type: "Tipo de arquivo não aceito. Use PNG, JPG ou áudio (MP3, OGG, WEBM, M4A, WAV).",
+  content_mismatch: "O conteúdo do arquivo não corresponde ao tipo informado.",
+  image_too_large: "Imagem acima de 5 MB.",
+  audio_too_large: "Áudio acima de 10 MB.",
+  too_many_attachments: "Limite de 5 anexos por pedido.",
+  invalid_delivery_mode: "Modo de envio inválido.",
+  invalid_days: "Informe um prazo de 1 a 180 dias.",
 };
+
+/** Erro de validação feito no navegador, com mensagem pronta para o usuário. */
+export class UserError extends Error {}
 const BY_STATUS: Record<number, string> = {
   400: "Dados inválidos. Revise os campos.", 401: "Sessão expirada. Entre de novo.", 403: "Sem permissão para esta ação.",
   404: "Não encontrado.", 409: "Conflito com o estado atual.", 423: "Organização suspensa: somente leitura.", 429: "Muitas tentativas. Aguarde um minuto.",
 };
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return BY_CODE[e.code] ?? BY_STATUS[e.status] ?? (e.status >= 500 ? "Erro no servidor. Tente novamente." : "Não foi possível concluir.");
+  if (e instanceof UserError) return e.message;
   return "Falha de conexão.";
 }
 

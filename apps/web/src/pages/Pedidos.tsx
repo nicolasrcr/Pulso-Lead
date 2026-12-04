@@ -8,6 +8,8 @@ import { formatBrl } from "../format";
 import { parseBrDateTimeLocal, parseMoneyToCents } from "../rules";
 import { ActionMsg, Badge, Button, Card, saveTextFile, Field, fmtDate, humanize, Input, Notice, Select, Table, useAction, useLoad } from "../ui";
 import { JtBadge } from "../jt";
+import { ACCEPT, MAX_ATTACHMENTS, OrderAttachments, fileProblem } from "../attachments";
+import { UserError } from "../errors";
 import type { PageProps } from "./types";
 
 const label = (axis: "platform" | "payment" | "shipping", key: string) => posPagoV1.axes[axis].statuses.find((s) => s.key === key)?.label ?? humanize(key);
@@ -423,38 +425,76 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
   const [cpfChecked,setCpfChecked]=useState("");
   const [product,setProduct]=useState("");
   const [afterPay,setAfterPay]=useState(true);
-  const intent=useRef({body:"",key:""});
+  const [noEmail,setNoEmail]=useState(false);
+  const [noNumber,setNoNumber]=useState(false);
+  const [deliveryMode,setDeliveryMode]=useState<"delivery"|"pickup">("delivery");
+  const [files,setFiles]=useState<File[]>([]);
+  const fileErrors=files.map(fileProblem).filter(Boolean) as string[];
+  // uploaded: anexos que já subiram para o pedido desta intenção; reenviar após falha manda só os que faltam.
+  const intent=useRef({body:"",key:"",orderId:"",uploaded:new Set<string>()});
+  const fileKey=(x:File)=>`${x.name}|${x.size}|${x.lastModified}`;
   const cents = f.total ? parseMoneyToCents(f.total) : undefined;
   const total=cents!=null && cents>2147483647?null:cents;
+  const plan = cat.data?.plans.find((p) => p.id === f.planId);
   return (
     <form onSubmit={(e) => { e.preventDefault(); act.run(async () => {
       const body = {afterPay,scheduledFor:f.scheduledFor || undefined,externalId:f.externalId || undefined, planId: f.planId, affiliateId: f.affiliateId || undefined, totalCents: total ?? undefined,
-        customer: { name: f.name, cpf: f.cpf || undefined, phone: f.phone || undefined, email: f.email || undefined,
-          address: { zip: f.zip, uf: f.uf.toUpperCase(), city: f.city, street: f.street, number: f.number, district: f.district,complement:f.complement } } };
+        customer: { name: f.name, cpf: f.cpf || undefined, phone: f.phone || undefined, email: noEmail ? undefined : f.email || undefined,
+          address: { zip: f.zip, uf: f.uf.toUpperCase(), city: f.city, street: f.street, number: noNumber ? "S/N" : f.number, district: f.district, complement: f.complement, deliveryMode } } };
       const snapshot=JSON.stringify(body);
-      if (snapshot!==intent.current.body) intent.current={body:snapshot,key:crypto.randomUUID()};
-      await api.createOrder(body,intent.current.key);
+      if (snapshot!==intent.current.body) intent.current={body:snapshot,key:crypto.randomUUID(),orderId:"",uploaded:new Set()};
+      // Mesma chave idempotente: reenviar após uma falha de anexo não duplica o pedido.
+      const created = await api.createOrder(body,intent.current.key);
+      intent.current.orderId = created.id;
+      const failed: string[] = [];
+      for (const file of files) {
+        if (intent.current.uploaded.has(fileKey(file))) continue;
+        try { await api.uploadAttachment(created.id, file); intent.current.uploaded.add(fileKey(file)); } catch { failed.push(file.name); }
+      }
+      if (failed.length) throw new UserError(`Pedido criado, mas ${failed.length === 1 ? "o anexo" : "os anexos"} ${failed.join(", ")} não ${failed.length === 1 ? "foi enviado" : "foram enviados"}. Anexe pelo detalhe do pedido.`);
       onDone();
     }, "Pedido criado."); }} style={{ marginBottom: "var(--space-4)" }}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: "var(--space-3)" }}>
-        <h3 className="form-section">Pedido</h3><Field label="Modalidade"><Select value={afterPay?"pos":"pre"} onChange={e=>setAfterPay(e.target.value==="pos")}><option value="pos">Pós-pago</option><option value="pre">Antecipado</option></Select></Field>
-        <Field label="Liberação agendada"><Input type="date" value={f.scheduledFor} onChange={set("scheduledFor")}/></Field>
-        <Field label="Referência externa"><Input maxLength={120} value={f.externalId} onChange={set("externalId")}/></Field>
-        <Field label="Produto"><Select required value={product} onChange={e=>{setProduct(e.target.value);setF({...f,planId:""});}}><option value="">Selecione…</option>{cat.data?.products.filter(p=>p.active).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
-        <Field label="Plano"><Select disabled={!product} required value={f.planId} onChange={set("planId")}><option value="">Selecione…</option>{cat.data?.plans.filter((p) => p.active && p.productId===product).map((p) => <option key={p.id} value={p.id}>{p.name}: {formatBrl(p.priceCents)}</option>)}</Select></Field>
-        <Field label="Afiliado (opcional)"><Select value={f.affiliateId} onChange={set("affiliateId")}><option value="">Nenhum</option>{aff.data?.affiliates.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
-        <Field label="Total (vazio = preço do plano)"><Input value={f.total} onChange={set("total")} inputMode="decimal" placeholder="197,90" aria-invalid={f.total !== "" && total === null} />{f.total && total===null && <small>Informe o valor em reais com até duas casas decimais.</small>}</Field>
-        <h3 className="form-section">Cliente</h3><Field label="Nome"><Input required value={f.name} onChange={set("name")} /></Field>
+      <div className="new-order-grid">
+        <h3 className="form-section">Cliente</h3>
+        <Field label="Nome"><Input required value={f.name} onChange={set("name")} /></Field>
+        <Field label="WhatsApp"><Input value={f.phone} onChange={set("phone")} inputMode="tel" autoComplete="tel" /></Field>
         <Field label="CPF"><Input value={f.cpf} onChange={set("cpf")} inputMode="numeric" aria-invalid={!!f.cpf && !isValidCpf(f.cpf)} />{f.cpf && !isValidCpf(f.cpf) && <small>CPF inválido</small>}</Field>
         <div><Button type="button" kind="secondary" disabled={!f.cpf} onClick={()=>setCpfChecked(f.cpf)}>Validar CPF</Button>{cpfChecked===f.cpf && !!cpfChecked && <Notice kind={isValidCpf(f.cpf)?"ok":"error"}>{isValidCpf(f.cpf)?"Dígitos do CPF válidos.":"CPF inválido."}</Notice>}</div>
-        <Field label="Telefone"><Input value={f.phone} onChange={set("phone")} inputMode="tel" /></Field>
-        <Field label="E-mail"><Input type="email" value={f.email} onChange={set("email")} /></Field>
-        <h3 className="form-section">Endereço</h3><Field label="CEP" {...lookupNote(cep, "CEP")}><Input value={f.zip} onChange={set("zip")} inputMode="numeric" autoComplete="postal-code" aria-busy={cep.status === "loading"} /></Field><Field label="UF"><Input maxLength={2} value={f.uf} onChange={set("uf")} /></Field>
-        <Field label="Cidade"><Input value={f.city} onChange={set("city")} /></Field><Field label="Rua"><Input value={f.street} onChange={set("street")} /></Field>
-        <Field label="Número"><Input value={f.number} onChange={set("number")} /></Field><Field label="Complemento"><Input value={f.complement} onChange={set("complement")}/></Field><Field label="Bairro"><Input value={f.district} onChange={set("district")} /></Field>
+        <Field label="E-mail"><Input type="email" value={noEmail ? "" : f.email} disabled={noEmail} required={!noEmail} onChange={set("email")} /></Field>
+        <label className="check"><input type="checkbox" checked={noEmail} onChange={(e) => setNoEmail(e.target.checked)} /> Sem e-mail</label>
+
+        <h3 className="form-section">Endereço</h3>
+        <Field label="CEP" {...lookupNote(cep, "CEP")}><Input value={f.zip} onChange={set("zip")} inputMode="numeric" autoComplete="postal-code" aria-busy={cep.status === "loading"} /></Field>
+        <Field label="Modo de envio"><Select value={deliveryMode} onChange={(e) => setDeliveryMode(e.target.value as "delivery" | "pickup")}>
+          <option value="delivery">Entrega no endereço</option><option value="pickup">Retirar nos Correios</option></Select></Field>
+        <Field label="Rua"><Input value={f.street} onChange={set("street")} /></Field>
+        <Field label="Bairro"><Input value={f.district} onChange={set("district")} /></Field>
+        <Field label="Número"><Input value={noNumber ? "S/N" : f.number} disabled={noNumber} onChange={set("number")} /></Field>
+        <label className="check"><input type="checkbox" checked={noNumber} onChange={(e) => setNoNumber(e.target.checked)} /> Sem número (S/N)</label>
+        <Field label="Complemento"><Input value={f.complement} onChange={set("complement")}/></Field>
+        <Field label="Cidade"><Input value={f.city} onChange={set("city")} /></Field>
+        <Field label="UF"><Input maxLength={2} value={f.uf} onChange={set("uf")} /></Field>
+
+        <h3 className="form-section">Produto</h3>
+        <Field label="Produto"><Select required value={product} onChange={e=>{setProduct(e.target.value);setF({...f,planId:""});}}><option value="">Selecione…</option>{cat.data?.products.filter(p=>p.active).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+        <Field label="Tratamento (plano)" hint={product ? undefined : "Escolha o produto primeiro."}><Select disabled={!product} required value={f.planId} onChange={set("planId")}><option value="">Selecione…</option>{cat.data?.plans.filter((p) => p.active && p.productId===product).map((p) => <option key={p.id} value={p.id}>{p.name}: {formatBrl(p.priceCents)}</option>)}</Select></Field>
+        <Field label="Total" hint={plan && !f.total ? `Vazio = preço do plano (${formatBrl(plan.priceCents)}).` : undefined}><Input value={f.total} onChange={set("total")} inputMode="decimal" placeholder={plan ? formatBrl(plan.priceCents) : "197,90"} aria-invalid={f.total !== "" && total === null} />{f.total && total===null && <small>Informe o valor em reais com até duas casas decimais.</small>}</Field>
+        <Field label="Afiliado (opcional)"><Select value={f.affiliateId} onChange={set("affiliateId")}><option value="">Nenhum</option>{aff.data?.affiliates.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+
+        <h3 className="form-section">Envio e pagamento</h3>
+        <Field label="Agendamento" hint="A baixa do estoque acontece na liberação do pedido."><Input type="date" value={f.scheduledFor} onChange={set("scheduledFor")}/></Field>
+        <label className="check" title="Desativado, o pedido é antecipado e entra em Aguardando Pagamento."><input type="checkbox" checked={afterPay} onChange={(e) => setAfterPay(e.target.checked)} /> After pay (pagamento na entrega)</label>
+        {!afterPay && <Notice>Pedido antecipado: entra como Aguardando Pagamento.</Notice>}
+        <Field label="Referência externa"><Input maxLength={120} value={f.externalId} onChange={set("externalId")}/></Field>
+
+        <h3 className="form-section">Anexos</h3>
+        <Field label={`Imagem (PNG/JPG até 5 MB) ou áudio, até ${MAX_ATTACHMENTS}`} error={fileErrors[0] ?? (files.length > MAX_ATTACHMENTS ? `No máximo ${MAX_ATTACHMENTS} anexos.` : null)}>
+          <input type="file" multiple accept={ACCEPT} onChange={(e) => setFiles([...(e.target.files ?? [])])} />
+        </Field>
+        {files.length > 0 && <small>{files.map((x) => x.name).join(" · ")}</small>}
       </div>
       {cat.error && <Notice kind="error">{cat.error}</Notice>}
-      <Button type="submit" disabled={!f.planId || act.busy || (!!f.cpf && !isValidCpf(f.cpf)) || (f.total !== "" && total === null)}>Criar pedido</Button><ActionMsg msg={act.msg} />
+      <Button type="submit" disabled={!f.planId || act.busy || (!!f.cpf && !isValidCpf(f.cpf)) || (f.total !== "" && total === null) || fileErrors.length > 0 || files.length > MAX_ATTACHMENTS}>Cadastrar pedido</Button><ActionMsg msg={act.msg} />
     </form>
   );
 }
@@ -482,6 +522,10 @@ function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api
           <Button kind="secondary" onClick={()=>act.run(()=>navigator.clipboard.writeText(contact),"Telefone copiado.")}>Copiar telefone</Button>
           <a href={"https://wa.me/"+contact.replace(/\D/g,"").replace(/^(\d{10,11})$/,"55$1")} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a></div>
           :<Button kind="secondary" busy={act.busy} onClick={()=>act.run(async()=>setContact((await api.contactPhone(id)).phone))}>Acessar telefone para contato</Button>)}
+        {o.address && Object.keys(o.address).length > 0 && <><h3>Endereço</h3><p>
+          {[o.address.street, o.address.number, o.address.complement, o.address.district, o.address.city && `${o.address.city}/${o.address.uf ?? ""}`, o.address.zip].filter(Boolean).join(" · ")}
+          {o.address.deliveryMode === "pickup" && <> <Badge tone="warn">Retirar nos Correios</Badge></>}</p></>}
+        <OrderAttachments api={api} orderId={id} canEdit={can("orders.edit") || can("orders.create")} />
         <h3>Tags</h3><p>{o.tags?.join(" · ")||"Sem tags"}</p>
         {can("orders.edit") && (tagsText===null?<Button kind="secondary" onClick={()=>setTagsText(o.tags.join(", "))}>Gerenciar tags</Button>:
           <form onSubmit={e=>{e.preventDefault();act.run(async()=>{try{await api.updateTags(id,tagsText.split(",").map(t=>t.trim()).filter(Boolean),o.tags);}finally{refresh();}setTagsText(null);},"Tags salvas.");}}>

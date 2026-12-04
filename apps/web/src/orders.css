@@ -126,3 +126,9 @@ form.order-tools .ui-field { flex: 1 1 17rem; }
   .orders-board { scroll-snap-type: x mandatory; }
   .orders-board section { width: 85vw; max-height: none; overflow: visible; scroll-snap-align: start; }
 }
+
+/* Cadastro de pedido (referência V2): Cliente → Endereço → Produto → Envio e pagamento → Anexos; empilha em telas estreitas. */
+.new-order-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-3); align-items: end; }
+.new-order-grid > .form-section { grid-column: 1 / -1; margin: var(--space-3) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--color-border); }
+.new-order-grid > .form-section:first-child { border-top: 0; margin-top: 0; }
+.new-order-grid .check { display: flex; align-items: center; gap: var(--space-2); min-block-size: 2.5rem; }
