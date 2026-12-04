@@ -250,7 +250,7 @@ function OrderResults({
       {list.error && <Notice kind="error">{list.error}</Notice>}
       {list.loading && <Notice>Carregando pedidos…</Notice>}
       {view === "board" ? (
-        <div className="orders-board">
+        <div className="orders-board" role="region" aria-label="Quadro de pedidos" tabIndex={0}>
           {(query.board==="exceptions"?exceptionBuckets:posPagoV1.kanban)
             .filter((k) => !query.bucket || k.key === query.bucket)
             .map((k) => {
