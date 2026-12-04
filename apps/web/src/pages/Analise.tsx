@@ -1,9 +1,46 @@
 import { useState } from "react";
 import { Button, Card, saveTextFile,useAction,ActionMsg, Field, Input, Notice, Select, Table, fmtDate, useLoad } from "../ui";
-import type { ApiClient } from "../api";
+import type { ApiClient, CompareWindow } from "../api";
 import { formatBrl } from "../format";
 
 const indicators = {sent:"Enviados",pending:"Pagamentos pendentes",failed_delivery:"Falha de entrega",frustrated:"Frustrados",out_for_delivery:"Saiu para entrega", orders: "Pedidos", paid: "Pagos", delivered: "Entregues", overdue: "Inadimplentes", returned: "Devoluções" };
+
+const COMPARE: { key: keyof CompareWindow; label: string; money?: boolean; lowerIsBetter?: boolean }[] = [
+  { key: "orders", label: "Vendas" }, { key: "grossCents", label: "Valor vendido", money: true },
+  { key: "paid", label: "Pagamentos" }, { key: "paidCents", label: "Valor recebido", money: true },
+  { key: "scheduled", label: "Agendamentos" }, { key: "frustrated", label: "Frustrações", lowerIsBetter: true },
+];
+/** Variação do período atual sobre o anterior, no mesmo trecho decorrido. */
+function delta(cur: number, prev: number) {
+  if (prev === 0) return cur === 0 ? { text: "—", tone: "muted" as const } : { text: "novo", tone: "up" as const };
+  const pct = (cur - prev) / prev;
+  return { text: `${pct > 0 ? "▲" : pct < 0 ? "▼" : "="} ${Math.abs(pct).toLocaleString("pt-BR", { style: "percent", maximumFractionDigits: 0 })}`, tone: pct > 0 ? "up" as const : pct < 0 ? "down" as const : "muted" as const };
+}
+function Comparativos({ data }: { data: { week: { current: CompareWindow; previous: CompareWindow }; month: { current: CompareWindow; previous: CompareWindow } } }) {
+  return (
+    <div className="compare-grid">
+      {([["week", "Semana atual × anterior"], ["month", "Mês atual × anterior"]] as const).map(([k, title]) => (
+        <section key={k} className="compare-card" aria-label={title}>
+          <h4>{title}</h4>
+          <dl>
+            {COMPARE.map((m) => {
+              const cur = data[k].current[m.key], prev = data[k].previous[m.key];
+              const d = delta(cur, prev);
+              const good = d.tone === "muted" ? "muted" : (d.tone === "up") !== !!m.lowerIsBetter ? "good" : "bad";
+              return (
+                <div key={m.key}>
+                  <dt>{m.label}</dt>
+                  <dd><strong>{m.money ? formatBrl(cur) : cur}</strong> <small>antes {m.money ? formatBrl(prev) : prev}</small> <span data-tone={good}>{d.text}</span></dd>
+                </div>
+              );
+            })}
+          </dl>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 export function Analise({
   api,
   onReport,
@@ -17,7 +54,7 @@ export function Analise({
 }) {
   const [from, setFrom] = useState(""),
     [to, setTo] = useState("");
-  const [group, setGroup] = useState("product"),
+  const [group, setGroup] = useState("operator"),
     [sort, setSort] = useState("orders");
   const [dimensions, setDimensions] = useState<Record<string, string>>({});
   const catalog = useLoad(
@@ -33,13 +70,14 @@ export function Analise({
   if (from) filters.from = from;
   if (to) filters.to = to;
   const summary = useLoad(() => api.reportSummary(filters), [api, from, to, dimensions]);
+  const compare = useLoad(() => api.compare(dimensions), [api, dimensions]);
   const download=useAction();
   const [pagination,setPagination]=useState({scope:"",page:1});
   const scope=JSON.stringify([filters,group,sort]);
   const page=pagination.scope===scope?pagination.page:1;
   const ranking = useLoad(() => api.rankings({ ...filters, group, sort,page:String(page) }), [api, from, to, dimensions, group, sort,page]);
   return (
-    <Card title="Análise de pedidos">
+    <Card title="Dashboard">
       <div className="order-tools">
         <Field label="Criados desde">
           <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -78,6 +116,11 @@ export function Analise({
             ),
         )}
       </div>
+      <h3>Comparativos</h3>
+      <p className="ui-field-note">Mesmo trecho decorrido: da segunda (ou do dia 1º) até agora, contra o mesmo trecho anterior. Usa os filtros acima, exceto o período.</p>
+      {compare.error && <Notice kind="error">{compare.error}</Notice>}
+      {compare.loading ? <Notice>Comparando períodos…</Notice> : compare.data && <Comparativos data={compare.data} />}
+      <h3>Indicadores do período</h3>
       {summary.error && <Notice kind="error">{summary.error}</Notice>}
       {summary.loading ? (
         <Notice>Calculando indicadores…</Notice>
@@ -124,13 +167,11 @@ export function Analise({
       )}
       <h3>Ranking</h3>
       <div className="order-tools">
-        <Field label="Agrupar por">
-          <Select value={group} onChange={(e) => setGroup(e.target.value)}>
-            <option value="product">Produto</option>
-            <option value="affiliate">Afiliado</option>
-            <option value="operator">Criador do pedido</option>
-          </Select>
-        </Field>
+        <div role="tablist" aria-label="Ranking por" className="rank-tabs">
+          {([["operator", "Atendentes"], ["affiliate", "Afiliados"], ["product", "Produtos"]] as const).map(([k, l]) => (
+            <button key={k} role="tab" type="button" aria-selected={group === k} onClick={() => setGroup(k)}>{l}</button>
+          ))}
+        </div>
         <Field label="Ordenar por">
           <Select value={sort} onChange={(e) => setSort(e.target.value)}>
             <option value="orders">Quantidade</option>
