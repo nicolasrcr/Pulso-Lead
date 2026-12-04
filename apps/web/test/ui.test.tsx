@@ -98,3 +98,15 @@ describe("Table: ordenação e paginação", () => {
     expect(renderToString(<Table rows={rows} cols={cols} rowKey={rowKey} pageSize={50} />)).not.toContain("Paginação");
   });
 });
+
+describe("Button ocupado", () => {
+  it("busy desabilita e anuncia aria-busy; sem busy fica normal", async () => {
+    const { Button } = await import("../src/ui");
+    const on = renderToString(<Button busy>Salvar</Button>);
+    expect(on).toContain("disabled");
+    expect(on).toContain('aria-busy="true"');
+    const off = renderToString(<Button>Salvar</Button>);
+    expect(off).not.toContain("aria-busy");
+    expect(off).not.toContain("disabled");
+  });
+});

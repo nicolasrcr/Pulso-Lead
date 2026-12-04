@@ -51,7 +51,7 @@ export function Vendas({ api, projectId }: PageProps) {
       </Card>
       <Card title="Eventos recebidos" actions={<>
         <Select aria-label="Filtro" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Todos</option><option value="received">Recebidos</option><option value="processed">Processados</option><option value="failed">Falhos</option></Select>
-        <Button kind="secondary" disabled={a4.busy} onClick={() => a4.run(async () => { const r = await api.reprocessSales(); ev.reload(); return r; }, "Reprocessamento concluído.")}>Reprocessar pendentes</Button></>}>
+        <Button kind="secondary" busy={a4.busy} onClick={() => a4.run(async () => { const r = await api.reprocessSales(); ev.reload(); return r; }, "Reprocessamento concluído.")}>Reprocessar pendentes</Button></>}>
         <ActionMsg msg={a4.msg} />
         <Table loading={ev.loading} error={ev.error} onRetry={ev.reload} rows={ev.data?.events ?? []} rowKey={(e) => e.id} empty="Nenhum evento." cols={[
           { head: "Recebido", cell: (e) => fmtDate(e.receivedAt) }, { head: "Plataforma", cell: (e) => e.provider }, { head: "Evento", cell: (e) => e.eventId },

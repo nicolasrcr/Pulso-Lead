@@ -3,8 +3,8 @@ import { errorText } from "./errors";
 import { nextSort, pageSlice, sortRows, type SortState } from "./table-model";
 
 export const box: CSSProperties = { background: "var(--color-surface)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-md)", padding: "var(--space-4)" };
-export function Button({ kind = "primary", className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "danger" }) {
-  return <button {...props} className={className ? `ui-button ${className}` : "ui-button"} data-kind={kind} />;
+export function Button({ kind = "primary", className, busy, disabled, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "secondary" | "danger"; busy?: boolean }) {
+  return <button {...props} disabled={disabled || busy} aria-busy={busy || undefined} className={className ? `ui-button ${className}` : "ui-button"} data-kind={kind} />;
 }
 /** Rótulo + campo. `error` e `hint` ficam ligados ao campo por aria-describedby; `error` marca aria-invalid. */
 export function Field({ label, children, error, hint }: { label: string; children: ReactNode; error?: string | null; hint?: string }) {

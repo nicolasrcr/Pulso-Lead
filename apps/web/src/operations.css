@@ -23,6 +23,7 @@
 }
 .ui-button:hover:not(:disabled) { filter: brightness(.94); }
 .ui-button:disabled { opacity: .6; cursor: default; }
+.ui-button[aria-busy="true"] { cursor: progress; }
 
 .ui-field { display: block; min-width: 0; margin-bottom: var(--space-3); }
 .ui-field > span {

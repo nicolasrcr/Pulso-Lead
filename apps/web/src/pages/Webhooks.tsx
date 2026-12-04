@@ -20,8 +20,8 @@ export function Webhooks({ api, projectId }: PageProps) {
           { head: "Nome", cell: (w) => w.name }, { head: "URL", cell: (w) => <code>{w.url}</code> }, { head: "Eventos", cell: (w) => w.events.join(", ") },
           { head: "Status", cell: (w) => <Badge tone={w.active ? "ok" : "bad"}>{w.active ? "Ativo" : "Pausado"}</Badge> },
           { head: "", cell: (w) => <span style={{ display: "flex", gap: "var(--space-2)" }}>
-            <Button kind="secondary" disabled={row.busy} onClick={() => row.run(async () => { await api.updateWebhook(w.id, { active: !w.active }); wh.reload(); })}>{w.active ? "Pausar" : "Ativar"}</Button>
-            <Button kind="secondary" disabled={row.busy} onClick={() => { if (confirm("Rotacionar o segredo? O atual deixa de valer imediatamente.")) row.run(async () => setSecret((await api.rotateWebhookSecret(w.id)).secret)); }}>Rotacionar segredo</Button></span> },
+            <Button kind="secondary" busy={row.busy} onClick={() => row.run(async () => { await api.updateWebhook(w.id, { active: !w.active }); wh.reload(); })}>{w.active ? "Pausar" : "Ativar"}</Button>
+            <Button kind="secondary" busy={row.busy} onClick={() => { if (confirm("Rotacionar o segredo? O atual deixa de valer imediatamente.")) row.run(async () => setSecret((await api.rotateWebhookSecret(w.id)).secret)); }}>Rotacionar segredo</Button></span> },
         ]} />
       </Card>
       <Card title="Novo webhook">
@@ -39,7 +39,7 @@ export function Webhooks({ api, projectId }: PageProps) {
           { head: "Quando", cell: (d) => fmtDate(d.createdAt) }, { head: "Evento", cell: (d) => d.event },
           { head: "Status", cell: (d) => <Badge tone={d.status === "delivered" ? "ok" : d.status === "failed" ? "bad" : "warn"}>{humanize(d.status)}</Badge> },
           { head: "HTTP", align: "right", cell: (d) => d.lastStatusCode ?? "-" }, { head: "Tent.", align: "right", cell: (d) => d.attempts }, { head: "Erro", cell: (d) => d.lastError ?? "" },
-          { head: "", cell: (d) => (d.status !== "delivered" ? <Button kind="secondary" disabled={row.busy} onClick={() => row.run(async () => { await api.resendDelivery(d.id); dl.reload(); }, "Reenvio agendado.")}>Reenviar</Button> : null) },
+          { head: "", cell: (d) => (d.status !== "delivered" ? <Button kind="secondary" busy={row.busy} onClick={() => row.run(async () => { await api.resendDelivery(d.id); dl.reload(); }, "Reenvio agendado.")}>Reenviar</Button> : null) },
         ]} />
       </Card>
     </div>

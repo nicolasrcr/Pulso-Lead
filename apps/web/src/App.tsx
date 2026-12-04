@@ -79,7 +79,7 @@ export function Login({ api, onDone }: { api: ApiClient; onDone: () => void }) {
             <Field label="Senha" hint={mode === "register" ? "Mínimo de 10 caracteres." : undefined} error={fieldError?.field === "password" ? fieldError.text : null}><Input type="password" value={f.password} onChange={set("password")} required minLength={mode === "register" ? 10 : undefined} maxLength={200} autoComplete={mode === "login" ? "current-password" : "new-password"} /></Field>
             {error && <p role="alert" style={{ color: "var(--color-danger)" }}>{error}</p>}
             <div className="landing-auth-actions">
-              <Button type="submit" disabled={busy}>{mode === "login" ? "Entrar" : "Criar conta"}</Button>{" "}
+              <Button type="submit" busy={busy}>{mode === "login" ? "Entrar" : "Criar conta"}</Button>{" "}
               <Button type="button" kind="secondary" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null); setFieldError(null); }}>{mode === "login" ? "Criar conta" : "Já tenho conta"}</Button>
             </div>
           </form>

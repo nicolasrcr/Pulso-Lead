@@ -416,26 +416,26 @@ function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api
       <ActionMsg msg={act.msg} />
       {o && <>
         <h3>Cliente</h3><p>{o.customerName} · {o.phone ?? "sem telefone"} · {o.email ?? "sem e-mail"} · CPF {cpf ?? o.cpf ?? "-"}{" "}
-          {can("orders.edit") && o.cpf && !cpf && <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => setCpf((await api.revealCpf(id)).cpf))}>Revelar (auditado)</Button>}</p>
+          {can("orders.edit") && o.cpf && !cpf && <Button kind="secondary" busy={act.busy} onClick={() => act.run(async () => setCpf((await api.revealCpf(id)).cpf))}>Revelar (auditado)</Button>}</p>
         {o.phone && can("orders.edit") && (contact?<div className="order-tools"><span>{contact}</span>
           <Button kind="secondary" onClick={()=>act.run(()=>navigator.clipboard.writeText(contact),"Telefone copiado.")}>Copiar telefone</Button>
           <a href={"https://wa.me/"+contact.replace(/\D/g,"").replace(/^(\d{10,11})$/,"55$1")} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a></div>
-          :<Button kind="secondary" disabled={act.busy} onClick={()=>act.run(async()=>setContact((await api.contactPhone(id)).phone))}>Acessar telefone para contato</Button>)}
+          :<Button kind="secondary" busy={act.busy} onClick={()=>act.run(async()=>setContact((await api.contactPhone(id)).phone))}>Acessar telefone para contato</Button>)}
         <h3>Tags</h3><p>{o.tags?.join(" · ")||"Sem tags"}</p>
         {can("orders.edit") && (tagsText===null?<Button kind="secondary" onClick={()=>setTagsText(o.tags.join(", "))}>Gerenciar tags</Button>:
           <form onSubmit={e=>{e.preventDefault();act.run(async()=>{try{await api.updateTags(id,tagsText.split(",").map(t=>t.trim()).filter(Boolean),o.tags);}finally{refresh();}setTagsText(null);},"Tags salvas.");}}>
-          <Field label="Tags separadas por vírgula"><Input value={tagsText} onChange={e=>setTagsText(e.target.value)}/></Field><Button disabled={act.busy}>Salvar tags</Button></form>)}
+          <Field label="Tags separadas por vírgula"><Input value={tagsText} onChange={e=>setTagsText(e.target.value)}/></Field><Button busy={act.busy}>Salvar tags</Button></form>)}
         <h3>Pedido</h3><p>{o.externalId??o.id} · {formatBrl(o.totalCents)} · {o.afterPay?"Pós-pago":"Antecipado"} {o.scheduledFor && "· Liberação em "+o.scheduledFor.split("-").reverse().join("/")}</p>
         <p>Plataforma <Badge>{label("platform", o.platform)}</Badge> Pagamento <Badge>{label("payment", o.payment)}</Badge> Transporte <Badge>{label("shipping", o.shipping)}</Badge> {o.releasedAt ? <Badge tone="ok">Estoque liberado</Badge> : <Badge tone="warn">Estoque não liberado</Badge>}</p>
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap", marginBottom: "var(--space-3)" }}>
-          {can("orders.edit") && !o.releasedAt && o.platform !== "em_analise" && <Button disabled={act.busy} onClick={() => act.run(async () => { await api.releaseOrder(id); refresh(); }, "Estoque liberado.")}>Liberar estoque</Button>}
-          {(can("orders.status.all") || can("billing.status") || (o.ownAfterDelivery && can("orders.status.own_after_delivery"))) && nextOf("payment", o.payment).map((to) => <Button key={`p${to}`} kind="secondary" disabled={act.busy} onClick={() => doTransition("payment", o.payment, to)}>Pagamento → {label("payment", to)}</Button>)}
-          {(can("orders.status.all") || (o.ownAfterDelivery && can("orders.status.own_after_delivery"))) && nextOf("platform", o.platform).map((to) => <Button key={`s${to}`} kind="secondary" disabled={act.busy} onClick={() => doTransition("platform", o.platform, to)}>Plataforma → {label("platform", to)}</Button>)}
+          {can("orders.edit") && !o.releasedAt && o.platform !== "em_analise" && <Button busy={act.busy} onClick={() => act.run(async () => { await api.releaseOrder(id); refresh(); }, "Estoque liberado.")}>Liberar estoque</Button>}
+          {(can("orders.status.all") || can("billing.status") || (o.ownAfterDelivery && can("orders.status.own_after_delivery"))) && nextOf("payment", o.payment).map((to) => <Button key={`p${to}`} kind="secondary" busy={act.busy} onClick={() => doTransition("payment", o.payment, to)}>Pagamento → {label("payment", to)}</Button>)}
+          {(can("orders.status.all") || (o.ownAfterDelivery && can("orders.status.own_after_delivery"))) && nextOf("platform", o.platform).map((to) => <Button key={`s${to}`} kind="secondary" busy={act.busy} onClick={() => doTransition("platform", o.platform, to)}>Plataforma → {label("platform", to)}</Button>)}
           {can("orders.edit") && <>
             {["cobrado","inadimplente","frustrado"].includes(o.platform) && <><Field label="Motivo da devolução"><Input maxLength={300} value={reason} onChange={e=>setReason(e.target.value)}/></Field>
-            <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => { await api.returnOrder(id, "returned",reason||undefined); refresh(); }, "Devolução registrada (estoque reposto).")}>Devolvido (repõe estoque)</Button>
-            <Button kind="danger" disabled={act.busy} onClick={() => { if (confirm("Registrar como descartado? O estoque não será reposto.")) act.run(async () => { await api.returnOrder(id, "discarded",reason||undefined); refresh(); }, "Devolução registrada (descartado)."); }}>Descartado</Button></>}
-            <Button kind="secondary" disabled={act.busy} onClick={() => act.run(async () => { await api.resendTracking(id); refresh(); }, "Rastreio reenviado.")}>Reenviar rastreio</Button></>}
+            <Button kind="secondary" busy={act.busy} onClick={() => act.run(async () => { await api.returnOrder(id, "returned",reason||undefined); refresh(); }, "Devolução registrada (estoque reposto).")}>Devolvido (repõe estoque)</Button>
+            <Button kind="danger" busy={act.busy} onClick={() => { if (confirm("Registrar como descartado? O estoque não será reposto.")) act.run(async () => { await api.returnOrder(id, "discarded",reason||undefined); refresh(); }, "Devolução registrada (descartado)."); }}>Descartado</Button></>}
+            <Button kind="secondary" busy={act.busy} onClick={() => act.run(async () => { await api.resendTracking(id); refresh(); }, "Rastreio reenviado.")}>Reenviar rastreio</Button></>}
         </div>
         <h3>Pagamento</h3><p>{label("payment",o.payment)} {o.paidAt && fmtDate(o.paidAt)}</p>
         <h3>Transporte</h3><p>{label("shipping",o.shipping)} {o.deliveredAt && fmtDate(o.deliveredAt)}</p>

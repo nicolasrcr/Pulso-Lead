@@ -33,7 +33,7 @@ export function Catalogo({ api, projectId, caps }: PageProps) {
           <Field label="Nome do produto"><Input required maxLength={120} value={editing.name} onChange={e=>setEditing({...editing,name:e.target.value})}/></Field>
           <Field label="Descrição do produto"><Input maxLength={2000} value={editing.description} onChange={e=>setEditing({...editing,description:e.target.value})}/></Field>
           <Field label="Produto privado"><input type="checkbox" checked={editing.private} onChange={e=>setEditing({...editing,private:e.target.checked})}/></Field>
-          <Button disabled={pAct.busy}>Salvar alterações</Button><Button type="button" kind="secondary" onClick={()=>setEditing(null)}>Cancelar</Button>
+          <Button busy={pAct.busy}>Salvar alterações</Button><Button type="button" kind="secondary" onClick={()=>setEditing(null)}>Cancelar</Button>
         </form>}
       </Card>
       {canManage && <>

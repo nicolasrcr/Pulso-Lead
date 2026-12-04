@@ -40,7 +40,7 @@ export function Backoffice({ api }: PageProps) {
         <form onSubmit={(e) => { e.preventDefault(); if (st.to === "encerrado" && !confirm_("Encerrar a organização? Os dados passam a ser elegíveis para descarte após 30 dias.")) return; act.run(async () => { await api.setBackofficeStatus(cur.organizationId, st.to, st.reason || undefined); refresh(); }, "Status atualizado."); }} style={{ display: "flex", gap: "var(--space-3)", alignItems: "end", flexWrap: "wrap" }}>
           <Field label="Novo status"><Select value={st.to} onChange={(e) => setSt({ ...st, to: e.target.value })}>{STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}</Select></Field>
           <Field label="Motivo"><Input value={st.reason} maxLength={500} onChange={(e) => setSt({ ...st, reason: e.target.value })} /></Field>
-          <Button type="submit" disabled={act.busy}>Aplicar</Button>
+          <Button type="submit" busy={act.busy}>Aplicar</Button>
         </form>
         {st.to === "suspenso" && <Notice kind="error">Suspender bloqueia escritas de todos os projetos da organização (HTTP 423).</Notice>}
         {cur.status === "encerrado" && <>

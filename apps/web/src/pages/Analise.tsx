@@ -140,7 +140,7 @@ export function Analise({
         </Field>
       </div>
       <div className="order-tools">
-        <Button kind="secondary" disabled={download.busy} onClick={()=>download.run(async()=>{
+        <Button kind="secondary" busy={download.busy} onClick={()=>download.run(async()=>{
           const file=await api.download("/v1/rankings?"+new URLSearchParams({...filters,group,sort,format:"csv"}));saveTextFile(file.filename,file.text);
         })}>Exportar ranking</Button>
         {page>1 && <Button onClick={()=>setPagination({scope,page:page-1})}>Página anterior</Button>}
