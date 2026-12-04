@@ -54,7 +54,7 @@ export function Login({ api, onDone }: { api: ApiClient; onDone: () => void }) {
       </section>
       <div className="landing-lower">
         <section className="landing-features" aria-label="Recursos do Pulso-Lead">
-          <h2>Operação integrada</h2>
+          <h2>Para quem vende com afiliados</h2>
           <dl>
             <div><dt>Afiliados</dt><dd>Vendas e comissões por afiliado.</dd></div>
             <div><dt>Logística</dt><dd>Rastreio, entregas e devoluções.</dd></div>
@@ -62,7 +62,7 @@ export function Login({ api, onDone }: { api: ApiClient; onDone: () => void }) {
           </dl>
         </section>
         <section className="landing-auth" id="acesso" aria-labelledby="landing-auth-title">
-          <h2 id="landing-auth-title">{mode === "login" ? "Acesse sua operação" : "Crie sua conta"}</h2>
+          <h2 id="landing-auth-title">{mode === "login" ? "Entrar" : "Crie sua conta"}</h2>
           <form onSubmit={async (e) => {
             e.preventDefault(); setError(null); setBusy(true);
             try { if (mode === "register") await api.register(f.email, f.name, f.password); await api.login(f.email, f.password); onDone(); }

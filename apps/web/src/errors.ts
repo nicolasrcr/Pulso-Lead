@@ -13,6 +13,10 @@ const BY_CODE: Record<string, string> = {
   carrier_rejected: "A transportadora recusou o envio. Confira NF, CEP, documento e peso.",
   no_tracking: "O pedido ainda não tem código de rastreio.",
   conflict: "Já existe um registro igual.",
+  weak_password: "A senha precisa ter pelo menos 10 caracteres.",
+  email_taken: "Já existe uma conta com esse e-mail.",
+  invalid_email: "Confira o e-mail digitado.",
+  invalid_name: "Informe o seu nome.",
   invalid_url: "URL inválida: use https e um endereço público.",
 };
 const BY_STATUS: Record<number, string> = {
