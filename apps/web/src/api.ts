@@ -184,6 +184,8 @@ export function createApiClient(o: ApiOptions) {
     applyProfile:(id:string,p:PermissionProfile)=>call("POST","/v1/memberships/"+id+"/profile",{profileId:p.id,version:p.version}),
     approveMembership: (id: string, preset: string) => call<void>("POST", `/v1/memberships/${id}/approve`, { preset }),
     rejectMembership: (id: string) => call<void>("POST", `/v1/memberships/${id}/reject`, {}),
+    addTeamMember: (b: { email: string; name: string; password?: string; role: "org_admin" | "project_admin" | "operator" | "affiliate"; preset?: string; profileId?: string; profileVersion?: number }) =>
+      call<{ membershipId: string; userId: string; createdUser: boolean }>("POST", "/v1/team", b),
 
     // Importação
     importCsv: (csv: string, source = "csv") => call<{ id: string; stats: ImportStats }>("POST", "/v1/imports", { csv, source }),

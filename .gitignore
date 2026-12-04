@@ -9,3 +9,7 @@ coverage/
 .wrangler/
 !apps/web/.env.production
 supabase/functions/api/index.js
+
+# dados fictícios gerados localmente (scripts/seed-demo*.js)
+demo-orders.json
+demo-status.sql
