@@ -9,6 +9,14 @@ import { dispatchDue } from "./webhooks/dispatcher.ts";
 import { syncTrackingAll } from "./tracking/sync.ts";
 import { markOverdueAll, purgeExpired, refreshAllDashboards } from "./jobs.ts";
 import { withJobLock } from "./job-lock.ts";
+import http from "node:http";
+
+// O node:http do Edge Runtime não define `_hasBody` (no Node é `true` por padrão em toda resposta).
+// O light-my-request, usado por app.inject, descarta os chunks quando `_hasBody` é falsy, e toda resposta
+// saía com corpo vazio (login sem token). Restaura o padrão do Node; quem precisa de `false` sobrescreve na instância.
+if (!("_hasBody" in http.ServerResponse.prototype)) {
+  Object.defineProperty(http.OutgoingMessage.prototype, "_hasBody", { value: true, writable: true, configurable: true });
+}
 
 declare const Deno: { env: { toObject(): Record<string, string> }; serve(h: (r: Request) => Promise<Response>): void };
 
