@@ -10,6 +10,10 @@ describe("temas", () => {
       }
       expect(contrastRatio(c.onBrand, c.brand)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(c.onDanger, c.danger)).toBeGreaterThanOrEqual(4.5);
+      // Menu lateral escuro: rótulos e item ativo legíveis.
+      expect(contrastRatio(c.onSidebar, c.sidebar)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(c.sidebarMuted, c.sidebar)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio("#FFFFFF", c.sidebarActive)).toBeGreaterThanOrEqual(4.5);
     });
   }
   it("texto legível sobre qualquer cor white-label", () => {

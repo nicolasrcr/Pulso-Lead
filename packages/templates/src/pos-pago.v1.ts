@@ -65,16 +65,26 @@ export const posPagoV1: ActivityTemplate = {
   // Kanban derivado: o bucket é calculado a partir dos três eixos, nunca armazenado (proposta [PROP]).
   // Ordem de exibição da referência V2 (Agendados → … → Pagos). A ordem não define transições.
   kanban: [
-    { key: "agendados", label: "Agendados", match: ["shipping:sem_status"] },
-    { key: "aguardando_pagamento", label: "Aguardando Pagamento", match: ["payment:pendente"] },
-    { key: "reportados", label: "Reportados (pré-análise)", match: ["platform:em_analise"] },
-    { key: "enviados", label: "Enviados", match: ["shipping:enviado", "shipping:em_transito", "shipping:coletado"] },
-    { key: "saiu_entrega", label: "Saiu para Entrega", match: ["shipping:rota_entrega"] },
-    { key: "retirar", label: "Retirar nos Correios", match: ["shipping:pronto_retirada"] },
-    { key: "requer_atencao", label: "Requer Atenção", match: ["shipping:avariado", "shipping:bloqueado", "shipping:endereco_incompleto", "shipping:nao_entregue"] },
-    { key: "entregues", label: "Entregues", match: ["shipping:entregue", "shipping:entregue_caixa"] },
-    { key: "inadimplencias", label: "Inadimplências", match: ["platform:inadimplente"] },
-    { key: "frustrados", label: "Frustrados", match: ["platform:frustrado"] },
-    { key: "pagos", label: "Pagos", match: ["payment:pago"] },
+    { key: "agendados", label: "Agendados", match: ["shipping:sem_status"], color: "#64748B" },
+    { key: "aguardando_pagamento", label: "Aguardando Pagamento", match: ["payment:pendente"], color: "#D97706" },
+    { key: "reportados", label: "Reportados (pré-análise)", match: ["platform:em_analise"], color: "#EA580C" },
+    { key: "enviados", label: "Enviados", match: ["shipping:enviado", "shipping:em_transito", "shipping:coletado"], color: "#2563EB" },
+    { key: "saiu_entrega", label: "Saiu para Entrega", match: ["shipping:rota_entrega"], color: "#0D9488" },
+    { key: "retirar", label: "Retirar nos Correios", match: ["shipping:pronto_retirada"], color: "#7C3AED" },
+    { key: "requer_atencao", label: "Requer Atenção", match: ["shipping:avariado", "shipping:bloqueado", "shipping:endereco_incompleto", "shipping:nao_entregue"], color: "#B45309" },
+    { key: "entregues", label: "Entregues", match: ["shipping:entregue", "shipping:entregue_caixa"], color: "#16A34A" },
+    { key: "inadimplencias", label: "Inadimplências", match: ["platform:inadimplente"], color: "#DC2626" },
+    { key: "frustrados", label: "Frustrados", match: ["platform:frustrado"], color: "#475569" },
+    { key: "pagos", label: "Pagos", match: ["payment:pago"], color: "#059669" },
+  ],
+  // Kanban de cobrança (menu Tags), pedido do cliente em 05/12/2026. Cada coluna é uma tag do pedido.
+  collection: [
+    { key: "pagar_hoje", label: "Pagar Hoje", tag: "Pagar Hoje", color: "#059669" },
+    { key: "acordo", label: "Acordo", tag: "Acordo", color: "#2563EB" },
+    { key: "devolucao", label: "Devolução", tag: "Devolução", color: "#475569" },
+    { key: "problema", label: "Problema", tag: "Problema", color: "#DC2626" },
+    { key: "sem_resposta", label: "Sem Resposta", tag: "Sem Resposta", color: "#D97706" },
+    { key: "pagou_taxa", label: "Pagou Taxa", tag: "Pagou Taxa", color: "#0D9488" },
+    { key: "cobrar_taxa", label: "Cobrar Taxa", tag: "Cobrar Taxa", color: "#7C3AED" },
   ],
 };

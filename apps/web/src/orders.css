@@ -148,3 +148,43 @@ form.order-tools .ui-field { flex: 1 1 17rem; }
 .new-order-grid > .form-section { grid-column: 1 / -1; margin: var(--space-3) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--color-border); }
 .new-order-grid > .form-section:first-child { border-top: 0; margin-top: 0; }
 .new-order-grid .check { display: flex; align-items: center; gap: var(--space-2); min-block-size: 2.5rem; }
+
+/* Kanban de cobrança (2026-12-05): cabeçalho na cor da coluna (template), contagem e valor da coluna. */
+.orders-board section { --col: var(--color-control); --on-col: #FFFFFF; padding: 0 var(--space-2) var(--space-2); background: var(--color-background); }
+.orders-board h3 { align-items: center; gap: var(--space-2); flex-wrap: wrap; margin: 0 calc(-1 * var(--space-2)) var(--space-2);
+  padding: var(--space-2) var(--space-3); background: var(--col); color: var(--on-col); border-radius: var(--radius-md) var(--radius-md) 0 0; z-index: 1; }
+.orders-board .col-title { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 700; font-size: .9375rem; min-inline-size: 0; flex: 1; }
+.orders-board .col-title > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orders-board .col-count { min-inline-size: 1.5rem; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--on-col) 22%, transparent); color: var(--on-col); font-size: .75rem; text-align: center; line-height: 1.4rem; }
+.orders-board .col-sum { padding: 1px var(--space-2); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); font-size: .8125rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.order-card { border-radius: var(--radius-md); box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 8%, transparent); }
+.order-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.order-card-head strong { text-transform: uppercase; font-size: .875rem; }
+.seller-avatar { flex-shrink: 0; inline-size: 2rem; block-size: 2rem; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--color-brand) 14%, var(--color-surface)); color: var(--color-brand); font-size: .75rem; font-weight: 700; }
+.seller-avatar img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.order-card-product { font-size: .8125rem; color: var(--color-muted); }
+.order-card-strong { color: var(--color-text) !important; font-weight: 600; }
+.order-card-badges { display: flex; flex-wrap: wrap; gap: var(--space-1, 4px); }
+.order-eta { --eta: var(--color-muted); justify-self: start; display: inline-block; padding: 2px var(--space-2); border-radius: var(--radius-sm);
+  border-inline-start: 3px solid var(--eta); background: color-mix(in srgb, var(--eta) 10%, var(--color-surface)); color: var(--color-text); font-size: .75rem; font-weight: 600; }
+.order-eta[data-tone="ok"] { --eta: var(--color-success); }
+.order-eta[data-tone="warn"] { --eta: var(--color-warning); }
+.order-eta[data-tone="bad"] { --eta: var(--color-danger); }
+.order-card-foot { border-top: 1px solid var(--color-border); padding-top: var(--space-2); font-style: italic; }
+.live-dot { display: inline-flex; align-items: center; gap: 6px; font-size: .75rem; color: var(--color-muted); }
+.live-dot::before { content: ""; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--color-success); animation: live-pulse 2s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .live-dot::before { animation: none; } }
+.order-card .nowrap { white-space: nowrap; }
+.tag-link { all: unset; cursor: pointer; border-radius: 999px; }
+.tag-link:focus-visible { outline: 2px solid var(--color-link); outline-offset: 2px; }
+.tag-link:hover .ui-badge { --badge-color: var(--color-link); }
+.collection-card { cursor: default; }
+.collection-value { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.collection-move { margin: 0; }
+.collection-move > span { font-size: .75rem; }
+/* Cartões compactos (padrão visual do cliente). */
+.orders-board section { width: min(16.5rem, 80vw); }
+.order-card { gap: 4px; padding: var(--space-3); }
+.order-card small { line-height: 1.35; }

@@ -49,3 +49,13 @@ describe("kanban derivado dos três eixos", () => {
     expect(deriveBuckets(posPagoV1, { platform: "criado", shipping: "devolvido", payment: "sem_status" })).toEqual([]);
   });
 });
+
+describe("cores e Kanban de cobrança", () => {
+  it("toda coluna do Kanban tem cor e o template segue válido", () => {
+    expect(posPagoV1.kanban.every((b) => /^#[0-9A-F]{6}$/i.test(b.color ?? ""))).toBe(true);
+    expect(validateTemplate(posPagoV1)).toEqual([]);
+  });
+  it("cobrança tem as 7 colunas pedidas, na ordem", () => {
+    expect(posPagoV1.collection?.map((c) => c.label)).toEqual(["Pagar Hoje", "Acordo", "Devolução", "Problema", "Sem Resposta", "Pagou Taxa", "Cobrar Taxa"]);
+  });
+});

@@ -47,23 +47,31 @@ export function registerAuthRoutes(app: FastifyInstance, pool: pg.Pool, authenti
   app.get("/v1/me", { preHandler: authenticate }, async (req) => {
     const userId = req.userId!;
     return tx(pool, { userId }, async (c) => {
-      const user = (await c.query("select id, email, name, platform_admin from app_users where id = $1", [userId])).rows[0] as
-        { id: string; email: string; name: string; platform_admin: boolean };
+      const user = (await c.query("select id, email, name, platform_admin, avatar_url from app_users where id = $1", [userId])).rows[0] as
+        { id: string; email: string; name: string; platform_admin: boolean; avatar_url: string | null };
       const ms = (await c.query(
         "select id, organization_id, project_id, role, capabilities, approved_at from memberships where user_id = $1 order by created_at", [userId],
       )).rows as (MembershipRow & { id: string })[];
-      const projects = (await c.query("select id, organization_id, name, settings->'identity' as identity, settings->>'orders_view' as orders_view, coalesce((settings->>'overdue_grace_days')::int, 15) as overdue_days from projects order by name")).rows as { id: string; organization_id: string; name: string;identity:{name:string;color:string}|null;orders_view:string|null;overdue_days:number }[];
+      const projects = (await c.query("select id, organization_id, name, settings->'identity' as identity, settings->>'orders_view' as orders_view, coalesce((settings->>'overdue_grace_days')::int, 15) as overdue_days, coalesce((settings->'delivery_days'->>'transportadora')::int, 7) as dd_t, coalesce((settings->'delivery_days'->>'correios')::int, 10) as dd_c from projects order by name")).rows as { id: string; organization_id: string; name: string;identity:{name:string;color:string}|null;orders_view:string|null;overdue_days:number;dd_t:number;dd_c:number }[];
       const capabilities: Record<string, string[]> = {};
       for (const p of projects) capabilities[p.id] = effectiveCapabilities(granteeForProject(ms, user.platform_admin, p));
       return {
-        user: { id: user.id, email: user.email, name: user.name, platformAdmin: user.platform_admin },
+        user: { id: user.id, email: user.email, name: user.name, platformAdmin: user.platform_admin, avatarUrl: user.avatar_url },
         memberships: ms.map((m) => ({
           id: m.id, organizationId: m.organization_id, projectId: m.project_id, role: m.role,
           capabilities: m.capabilities, status: m.approved_at ? "approved" : "pending",
         })),
-        projects: projects.map((p) => ({ id: p.id, organizationId: p.organization_id, name: p.name, identity:p.identity,ordersView:p.orders_view==="board"?"board":"table", overdueDays:p.overdue_days })),
+        projects: projects.map((p) => ({ id: p.id, organizationId: p.organization_id, name: p.name, identity:p.identity,ordersView:p.orders_view==="board"?"board":"table", overdueDays:p.overdue_days, deliveryDays:{transportadora:p.dd_t,correios:p.dd_c} })),
         capabilities,
       };
     });
+  });
+
+  // Foto do próprio usuário (aparece como avatar do vendedor no Kanban). URL https; vazio remove.
+  app.put<{ Body: { url?: string | null } }>("/v1/me/avatar", { preHandler: authenticate }, async (req, reply) => {
+    const url = req.body?.url ?? null;
+    if (url !== null && (typeof url !== "string" || (url !== "" && (!/^https:\/\/\S+$/.test(url) || url.length > 500)))) return reply.code(400).send({ error: "invalid_url" });
+    await tx(pool, { userId: req.userId! }, (c) => c.query("select app.set_my_avatar($1)", [url || null]));
+    return reply.code(204).send();
   });
 }

@@ -179,6 +179,39 @@ run("API — catálogo, estoque e pedidos (Postgres real, papel app_user)", () =
     const vb = (await get(opB, "/v1/volume")).json();
     expect([vb.used, vb.cap]).toEqual([0, 0]); // vê só a própria organização, nunca o contador da A
   });
+  it("kanban de cobrança: logística, previsão de chegada, vendedor e valor por coluna", async () => {
+    const ref = uniq("cob");
+    expect((await post(boss, "/v1/orders", { planId: planA1, totalCents: 1000, customer: { name: "X" }, logisticsType: "aviao" })).statusCode).toBe(400);
+    expect((await post(boss, "/v1/orders", { planId: planA1, totalCents: 1000, customer: { name: "X" }, deliveryDays: 0 })).statusCode).toBe(400);
+    const a = await post(boss, "/v1/orders", { planId: planA1, totalCents: 12345, externalId: ref + "a", scheduledFor: "2030-01-10", deliveryDays: 5, customer: { name: "Cob A" } });
+    const b = await post(boss, "/v1/orders", { planId: planA1, totalCents: 655, externalId: ref + "b", scheduledFor: "2030-01-10", customer: { name: "Cob B", address: { deliveryMode: "pickup" } } });
+    expect([a.statusCode, b.statusCode]).toEqual([201, 201]);
+    const rows = (await post(boss, "/v1/orders/search", { search: ref })).json().orders as Record<string, unknown>[];
+    const ra = rows.find((r) => r.id === a.json().id)!, rb = rows.find((r) => r.id === b.json().id)!;
+    expect(ra).toMatchObject({ logisticsType: "transportadora", deliveryDays: 5, dispatchDate: "2030-01-10", etaDate: "2030-01-15" });
+    expect(rb).toMatchObject({ logisticsType: "correios", deliveryDays: 10, etaDate: "2030-01-20" });
+    expect(ra.sellerName).toBeTruthy();
+    const k = (await post(boss, "/v1/kanban/search", { search: ref })).json();
+    expect(k.totalCents).toBe(13000);
+    expect(typeof k.stamp).toBe("string");
+    expect((k.buckets as { cents: number }[]).some((x) => x.cents > 0)).toBe(true);
+    expect((await post(boss, "/v1/kanban/search", { search: ref, logistics: "correios" })).json().totalCents).toBe(655);
+  });
+  it("tags: resumo por tag, renomear juntando e remover", async () => {
+    const ref = uniq("tg"), A = `${ref}-a`, B = `${ref}-b`;
+    const o1 = (await post(boss, "/v1/orders", { planId: planA1, totalCents: 1000, customer: { name: "T1" } })).json().id as string;
+    const o2 = (await post(boss, "/v1/orders", { planId: planA1, totalCents: 500, customer: { name: "T2" } })).json().id as string;
+    for (const [id, tags] of [[o1, [A, B]], [o2, [A]]] as const)
+      expect((await app.inject({ method: "PATCH", url: `/v1/orders/${id}/tags`, headers: boss.headers, payload: { tags, previous: [] } })).statusCode).toBe(200);
+    const find = async (t: string) => ((await get(boss, "/v1/tags")).json().tags as { tag: string; orders: number; cents: number }[]).find((x) => x.tag === t);
+    expect(await find(A)).toMatchObject({ orders: 2, cents: 1500 });
+    expect((await post(op1, "/v1/tags/rename", { from: A, to: B })).statusCode).toBe(403);
+    expect((await post(boss, "/v1/tags/rename", { from: A, to: B })).json().orders).toBe(2);
+    expect(await find(A)).toBeUndefined();
+    expect(await find(B)).toMatchObject({ orders: 2 }); // o1 tinha as duas: virou uma só
+    expect((await post(boss, "/v1/tags/rename", { from: B, to: null })).json().orders).toBe(2);
+    expect(await find(B)).toBeUndefined();
+  });
   it("V2: criação idempotente, data civil e busca com contagem no escopo", async () => {
     const ref = uniq("v2"),
       h = { ...boss, headers: { ...boss.headers, "idempotency-key": crypto.randomUUID() } };

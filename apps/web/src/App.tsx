@@ -7,6 +7,7 @@ import { visiblePages, type PageKey } from "./nav";
 import { normalizeDensity, shouldFocusSearch } from "./shortcuts";
 import { Button, Field, Input, Notice, PasswordInput } from "./ui";
 import { Painel } from "./pages/Painel";
+import { NavIcon } from "./icons";
 import type { PageProps } from "./pages/types";
 
 const store = {
@@ -97,6 +98,7 @@ const Leads = page(() => import("./pages/Leads"), "Leads");
 const Avisos=page(()=>import("./pages/Avisos"),"Avisos");
 const Frustracoes=lazy(async()=>({default:(await import("./pages/Pedidos")).Frustracoes}));
 const Devolucoes=lazy(async()=>({default:(await import("./pages/Pedidos")).Devolucoes}));
+const Tags = page(() => import("./pages/Tags"), "Tags");
 const Catalogo = page(() => import("./pages/Catalogo"), "Catalogo");
 const Estoque = page(() => import("./pages/Estoque"), "Estoque");
 const Afiliados = page(() => import("./pages/Afiliados"), "Afiliados");
@@ -109,7 +111,7 @@ const Exportar = page(() => import("./pages/Exportar"), "Exportar");
 const Backoffice = page(() => import("./pages/Backoffice"), "Backoffice");
 
 const PAGES: Record<PageKey, (p: PageProps) => ReactNode> = {
-  painel: (p) => <Painel api={p.api} projectId={p.projectId} caps={p.caps} />, pedidos: Pedidos, leads: Leads, avisos:Avisos,frustracoes:Frustracoes,devolucoes:Devolucoes, catalogo: Catalogo, estoque: Estoque, afiliados: Afiliados,
+  painel: (p) => <Painel api={p.api} projectId={p.projectId} caps={p.caps} />, pedidos: Pedidos, leads: Leads, avisos:Avisos,frustracoes:Frustracoes,devolucoes:Devolucoes,tags:Tags, catalogo: Catalogo, estoque: Estoque, afiliados: Afiliados,
   integracoes: Vendas, transportadora: Transportadora, webhooks: Webhooks, equipe: Equipe, importar: Importar, exportar: Exportar, backoffice: Backoffice,
 };
 
@@ -122,7 +124,7 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
   useEffect(() => {
     api.me().then((m) => { setMe(m); const remembered=sessionStorage.getItem("pulso.project"); const first = m.projects.find(p=>p.id===remembered)?.id??m.projects[0]?.id; if (first) { setProjectId(first); api.selectProject(first); } }).catch((e) => setError(errorText(e)));
   }, [api]);
-  useEffect(()=>{const reload=()=>{api.me().then(m=>setMe(previous=>previous?{...previous,projects:previous.projects.map(p=>m.projects.find(item=>item.id===p.id)??p)}:m)).catch(e=>setError(errorText(e)));}; window.addEventListener("pulso:project-settings",reload);return ()=>window.removeEventListener("pulso:project-settings",reload);},[api]);
+  useEffect(()=>{const reload=()=>{api.me().then(m=>setMe(previous=>previous?{...previous,user:m.user,projects:previous.projects.map(p=>m.projects.find(item=>item.id===p.id)??p)}:m)).catch(e=>setError(errorText(e)));}; window.addEventListener("pulso:project-settings",reload);return ()=>window.removeEventListener("pulso:project-settings",reload);},[api]);
   const [theme,setTheme]=useState(()=>localStorage.getItem("pulso.theme")??"system");
   const [density,setDensity]=useState(()=>normalizeDensity(localStorage.getItem("pulso.density")));
   useEffect(()=>{document.documentElement.dataset.density=density;localStorage.setItem("pulso.density",density);},[density]);
@@ -160,19 +162,29 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
     <div className="shell">
       <nav aria-label="Principal" className="side">
         <div className="side-head">
-          <p className="brand">Pulso-Lead</p>
+          <p className="brand">
+            <svg className="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false">
+              <rect width="32" height="32" rx="8" fill="var(--color-emerald)" />
+              <path d="M5 17h6l3-7 4 13 3-6h6" fill="none" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span><strong>Pulso-Lead</strong><small>Logística | Vendas | Automação</small></span>
+          </p>
           <Button type="button" kind="secondary" className="menu-toggle" aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>Menu</Button>
         </div>
         <div id="menu" className={menu ? "side-body open" : "side-body"}>
         {me.projects.length > 0 && <select className="project-switch" aria-label="Projeto" value={projectId} onChange={(e) => { history.replaceState(null,"",location.pathname+location.hash); sessionStorage.setItem("pulso.project",e.target.value); setProjectId(e.target.value); api.selectProject(e.target.value); }} style={{ width: "100%", marginBottom: "var(--space-3)",borderInlineStart:"5px solid "+(me.projects.find(p=>p.id===projectId)?.identity?.color??"var(--color-brand)") }}>
           {me.projects.map((p) => <option key={p.id} value={p.id}>{p.identity?.name??p.name}</option>)}</select>}
         <div className="side-links">
-          {pages.map((p) => <button key={p.key} type="button" onClick={() => go(p.key)} aria-current={p.key === current ? "page" : undefined}>{p.label}{p.key==="avisos" && urgent>0 && " · "+urgent+" urgente(s)"}</button>)}
+          {pages.map((p) => <button key={p.key} type="button" onClick={() => go(p.key)} aria-current={p.key === current ? "page" : undefined}>
+            <span className="nav-icon-wrap"><NavIcon page={p.key} />{p.key==="avisos" && urgent>0 && <span className="nav-dot" aria-hidden="true">{urgent}</span>}</span>
+            <span className="nav-label">{p.label}{p.key==="avisos" && urgent>0 && <span className="sr-only">{` · ${urgent} urgente(s)`}</span>}</span>
+          </button>)}
         </div>
         <div className="side-account">
           <label className="ui-field"><span>Densidade</span><select value={density} onChange={e=>setDensity(normalizeDensity(e.target.value))}><option value="comfortable">Confortável</option><option value="compact">Compacta</option></select></label>
           <label className="ui-field"><span>Tema</span><select value={theme} onChange={e=>setTheme(e.target.value)}><option value="system">Do dispositivo</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
           <p>{me.user.name}</p>
+          <MyAvatar api={api} current={me.user.avatarUrl ?? ""} />
           <Button kind="secondary" onClick={async () => { await api.logout().catch(() => undefined); onLogout(); }}>Sair</Button>
         </div>
         </div>
@@ -185,5 +197,24 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
         }}/> : <Page key={`${current}:${projectId}`} api={api} me={me} projectId={projectId} caps={caps} />}</Suspense> : null}
       </main>
     </div>
+  );
+}
+
+/** Foto do usuário: aparece como avatar do vendedor nos cartões do Kanban. */
+function MyAvatar({ api, current }: { api: ApiClient; current: string }) {
+  const [url, setUrl] = useState(current);
+  const [msg, setMsg] = useState<string | null>(null);
+  const valid = url === "" || (/^https:\/\/\S+$/.test(url) && url.length <= 500);
+  return (
+    <details>
+      <summary>Minha foto</summary>
+      <form onSubmit={async (e) => { e.preventDefault(); setMsg(null);
+        try { await api.setMyAvatar(url.trim() || null); window.dispatchEvent(new Event("pulso:project-settings")); setMsg("Foto salva."); }
+        catch { setMsg("Não foi possível salvar a foto."); } }}>
+        <label className="ui-field"><span>Endereço da imagem (https)</span><input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" /></label>
+        <Button kind="secondary" disabled={!valid || url === current}>Salvar foto</Button>
+        {msg && <small role="status">{msg}</small>}
+      </form>
+    </details>
   );
 }

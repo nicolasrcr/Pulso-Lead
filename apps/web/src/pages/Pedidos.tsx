@@ -1,18 +1,27 @@
+import type React from "react";
 import { Satisfacao } from "./Satisfacao";
 import { fillEmpty, lookupNote, useCepLookup, useCnpjLookup } from "../lookup";
 import { useEffect, useRef, useState } from "react";
 import { isValidCpf } from "@pulso/domain";
 import { exceptionBuckets,posPagoV1 } from "@pulso/templates";
+import { readableOn } from "@pulso/ui";
 import { ApiError, type OrderDetail, OrderRow as OrderRowT } from "../api";
 import { formatBrl } from "../format";
 import { parseBrDateTimeLocal, parseMoneyToCents } from "../rules";
 import { ActionMsg, Badge, Button, Card, saveTextFile, Field, fmtDate, humanize, Input, Notice, Select, Table, useAction, useLoad } from "../ui";
 import { JtBadge } from "../jt";
+import { orderEta } from "../eta";
+import { Avatar } from "../avatar";
 import { ACCEPT, MAX_ATTACHMENTS, OrderAttachments, fileProblem } from "../attachments";
 import { UserError } from "../errors";
 import type { PageProps } from "./types";
 
 const label = (axis: "platform" | "payment" | "shipping", key: string) => posPagoV1.axes[axis].statuses.find((s) => s.key === key)?.label ?? humanize(key);
+const categoryOf = (key: string) => posPagoV1.axes.shipping.statuses.find((s) => s.key === key)?.category;
+const LOGISTICS = { transportadora: "Transportadora", correios: "Correios" } as const;
+const LIVE_MS = 10_000;
+/** Cor da coluna vem do template; o texto do cabeçalho é preto ou branco conforme o contraste. */
+export const colStyle = (color?: string) => (color ? ({ "--col": color, "--on-col": readableOn(color) } as React.CSSProperties) : undefined);
 const nextOf = (axis: "platform" | "payment", from: string) => posPagoV1.axes[axis].transitions.filter((t) => t.from === from).map((t) => t.to);
 
 export function Pedidos({ api, projectId, caps, me, returnsOnly = false, exceptions=false }: PageProps & { returnsOnly?: boolean;exceptions?:boolean }) {
@@ -27,7 +36,7 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false, excepti
             "to",
             "productId",
             "planId",
-            "actorId","tag","operation","paymentType","uf","sync",
+            "actorId","tag","operation","paymentType","uf","sync","logistics",
             "carrierId",
             "payment",
             "platform",
@@ -74,6 +83,28 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false, excepti
   const query = { ...filters,...(exceptions?{board:"exceptions"}:{}), ...(term ? { search: term } : {}) };
   const counts = useLoad(() => api.kanban(query), [api, JSON.stringify(query), version]);
   const download = useAction();
+  const admin = !!(me?.user.platformAdmin || me?.memberships.some((m) => m.status === "approved" && (m.role === "org_admin" && m.organizationId === me.projects.find((p) => p.id === projectId)?.organizationId || m.role === "project_admin" && m.projectId === projectId)));
+  // Kanban ao vivo: a cada 10 s (e ao voltar para a aba) confere o carimbo do recorte; se mudou, recarrega colunas e totais.
+  const stamp = useRef<string | undefined>(undefined);
+  useEffect(() => { if (counts.data?.stamp) stamp.current = counts.data.stamp; }, [counts.data]);
+  const queryKey = JSON.stringify(query);
+  useEffect(() => {
+    if (view !== "board") return;
+    let alive = true, busy = false;
+    const tick = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
+      try {
+        const k = await api.kanban(query);
+        if (alive && k.stamp && stamp.current && k.stamp !== stamp.current) { stamp.current = k.stamp; refresh((v) => v + 1); }
+      } catch { /* falha passageira: tenta no próximo ciclo */ } finally { busy = false; }
+    };
+    const timer = setInterval(tick, LIVE_MS);
+    const onVisible = () => { if (!document.hidden) void tick(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { alive = false; clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, queryKey, view]);
   return (
     <Card
       title={exceptions?"Frustrações":returnsOnly ? "Devoluções" : "Pedidos"}
@@ -88,7 +119,8 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false, excepti
         </>
       }
     >
-      {exceptions && <OverdueDays api={api} projectId={projectId} me={me} admin={!!(me?.user.platformAdmin || me?.memberships.some((m) => m.status === "approved" && (m.role === "org_admin" && m.organizationId === me.projects.find((p) => p.id === projectId)?.organizationId || m.role === "project_admin" && m.projectId === projectId)))} />}
+      {exceptions && <OverdueDays api={api} projectId={projectId} me={me} admin={admin} />}
+      {!exceptions && !returnsOnly && admin && <DeliveryDays api={api} projectId={projectId} me={me} onSaved={() => refresh((v) => v + 1)} />}
       {creating && (
         <NewOrder
           api={api}
@@ -136,6 +168,7 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false, excepti
             operation:{name:"Operação",items:[{id:"internal",name:"Internos"},{id:"affiliate",name:"Afiliados"}]},
             paymentType:{name:"Modalidade",items:[{id:"after",name:"Pós-pago"},{id:"pre",name:"Antecipado"}]},
             sync:{name:"Rastreio",items:[{id:"yes",name:"Sincronizado"},{id:"no",name:"Não sincronizado"}]},
+            logistics:{name:"Logística",items:[{id:"transportadora",name:"Transportadora"},{id:"correios",name:"Correios"}]},
             productId: { name: "Produto", items: options.data?.catalog?.products },
             planId: { name: "Plano", items: options.data?.catalog?.plans },
             actorId: { name: "Criado por", items: options.data?.team?.members.map((m) => ({ id: m.userId, name: m.name })) },
@@ -193,7 +226,8 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false, excepti
             Exportar recorte
           </Button>
         )}
-        {counts.data && !counts.loading && <span>{counts.data.total} pedidos no recorte</span>}
+        {counts.data && !counts.loading && <span>{counts.data.total} pedidos no recorte{counts.data.totalCents !== undefined && ` · ${formatBrl(counts.data.totalCents)}`}</span>}
+        {view === "board" && <span className="live-dot" title="O quadro confere mudanças a cada 10 segundos">Ao vivo</span>}
       </div>
       <ActionMsg msg={download.msg} />
       {counts.error && <Notice kind="error">{counts.error}</Notice>}
@@ -250,6 +284,31 @@ function CardMenu({ api, caps, order, onOpen, onChanged }: { api: PageProps["api
   );
 }
 
+/** Prazo padrão de entrega por logística (base da previsão de chegada dos cartões). Só admin. */
+function DeliveryDays({ api, projectId, me, onSaved }: { api: PageProps["api"]; projectId: string; me: PageProps["me"]; onSaved: () => void }) {
+  const current = me.projects.find((p) => p.id === projectId)?.deliveryDays ?? { transportadora: 7, correios: 10 };
+  const [t, setT] = useState(String(current.transportadora));
+  const [c, setC] = useState(String(current.correios));
+  const act = useAction();
+  const ok = (v: string) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 90; };
+  return (
+    <details className="order-filter-panel">
+      <summary>Prazos de entrega (previsão de chegada)</summary>
+      <form className="order-tools" onSubmit={(e) => { e.preventDefault(); act.run(async () => {
+        await api.setDeliveryDays(projectId, { transportadora: Number(t), correios: Number(c) });
+        window.dispatchEvent(new Event("pulso:project-settings"));
+        onSaved();
+      }, "Prazos salvos. A previsão dos cartões foi recalculada."); }}>
+        <Field label="Transportadora (dias)" error={ok(t) ? null : "De 1 a 90 dias."}><Input type="number" min={1} max={90} inputMode="numeric" value={t} onChange={(e) => setT(e.target.value)} style={{ maxWidth: "8rem" }} /></Field>
+        <Field label="Correios (dias)" error={ok(c) ? null : "De 1 a 90 dias."}><Input type="number" min={1} max={90} inputMode="numeric" value={c} onChange={(e) => setC(e.target.value)} style={{ maxWidth: "8rem" }} /></Field>
+        <Button kind="secondary" busy={act.busy} disabled={!ok(t) || !ok(c) || (Number(t) === current.transportadora && Number(c) === current.correios)}>Salvar prazos</Button>
+        <ActionMsg msg={act.msg} />
+      </form>
+      <p className="ui-field-note">Previsão = data de envio agendada (ou do pedido) + prazo. O prazo informado no pedido tem prioridade.</p>
+    </details>
+  );
+}
+
 /** Prazo para frustração (Configurações > Pedidos na referência V2): dias após a entrega sem pagamento. */
 function OverdueDays({ api, projectId, me, admin }: { api: PageProps["api"]; projectId: string; me: PageProps["me"]; admin: boolean }) {
   const current = me.projects.find((p) => p.id === projectId)?.overdueDays ?? 15;
@@ -289,7 +348,7 @@ function OrderResults({
   refresh: () => void;
   view: "board" | "table";
 
-  counts: { key: string; label: string; count: number }[];
+  counts: { key: string; label: string; count: number; cents?: number }[];
 }) {
   const [sel, setSel] = useState<string | null>(null);
   const [columnPages,setColumnPages]=useState<Record<string,{rows:OrderRowT[];next:string|null}>>({});
@@ -315,28 +374,37 @@ function OrderResults({
             .map((k) => {
               const part=columnPages[k.key];
               const cards = part?.rows??rows.filter((o) => o.buckets.includes(k.key));
-              const total = counts.find((c) => c.key === k.key)?.count;
+              const bucket = counts.find((c) => c.key === k.key);
+              const total = bucket?.count;
               return (
-                <section key={k.key}>
+                <section key={k.key} aria-label={k.label} style={colStyle((k as { color?: string }).color)}>
                   <h3>
-                    {k.label} <span>{total ?? "…"}</span>
+                    <span className="col-title" title={k.label}><span>{k.label}</span> <span className="col-count">{total ?? "…"}</span></span>
+                    <span className="col-sum" title={`Valor dos pedidos em ${k.label}`}>{bucket?.cents !== undefined ? formatBrl(bucket.cents) : "…"}</span>
                   </h3>
                   {cards.map((o) => (
                     <article className="order-card-wrap" key={o.id}>
                     <button className="order-card" onClick={() => setSel(o.id)} aria-label={`Abrir pedido de ${o.customerName ?? o.externalId ?? o.id}`}>
-                      <strong>{o.customerName ?? o.externalId ?? o.id}</strong>
-                      <span>{[o.productName, o.planName].filter(Boolean).join(" · ")}</span>
-                      <span>
-                        {formatBrl(o.totalCents)} · {fmtDate(o.createdAt)}
-                      </span>
-                      <span>{label("shipping", o.shipping)}</span>
-                      {["entregue", "entregue_caixa"].includes(o.shipping) && ["sem_status", "pendente"].includes(o.payment)
-                        ? <Badge tone="warn">Pagamento pendente</Badge>
-                        : <span>{label("payment", o.payment)}</span>}
+                      <div className="order-card-head">
+                        <strong>{o.customerName ?? o.externalId ?? o.id}</strong>
+                        <Avatar name={o.sellerName} url={o.sellerAvatar} />
+                      </div>
+                      {o.scheduledFor && <small className="order-card-strong">Envio agendado: {o.scheduledFor.split("-").reverse().join("/")}</small>}
+                      <span className="order-card-product">{[o.productName, o.planName].filter(Boolean).join(" · ") || "Produto não informado"} · <span className="nowrap">{formatBrl(o.totalCents)}</span></span>
+                      <small>Pedido realizado em {fmtDate(o.createdAt)}</small>
+                      <small>Vendedor: {o.sellerName ?? "Sem identificação"}{o.sellerIsAffiliate ? " (afiliado)" : ""}</small>
                       <small>{o.customerPhone??"Sem telefone"}</small>
-                      {o.tags?.length>0 && <span>{o.tags.join(" · ")}</span>}
-                      <small>
-                        {o.trackingSynced ? "Rastreio sincronizado" : "Sem sincronização confirmada"}{" "}
+                      <span className="order-card-badges">
+                        {o.logisticsType && <Badge>{LOGISTICS[o.logisticsType]}</Badge>}
+                        {o.shipping !== "sem_status" && <Badge>{label("shipping", o.shipping)}</Badge>}
+                        {["entregue", "entregue_caixa"].includes(o.shipping) && ["sem_status", "pendente"].includes(o.payment)
+                          ? <Badge tone="warn">Pagamento pendente</Badge>
+                          : o.payment !== "sem_status" && <Badge tone={o.payment === "pago" ? "ok" : "muted"}>{label("payment", o.payment)}</Badge>}
+                      </span>
+                      {(() => { const eta = orderEta(o, categoryOf(o.shipping)); return eta && <span className="order-eta" data-tone={eta.tone} title={eta.detail}>{eta.text}</span>; })()}
+                      {o.tags?.length>0 && <span className="order-card-badges" aria-label="Tags">{o.tags.map(t=><Badge key={t} tone="warn">#{t}</Badge>)}</span>}
+                      <small className="order-card-foot">
+                        {o.trackingSynced ? "Rastreio atualizado em" : "Sem sincronização confirmada"}{" "}
                         {o.trackingSyncedAt && fmtDate(o.trackingSyncedAt)}
                       </small>
                     </button>
@@ -372,6 +440,8 @@ function OrderResults({
             {head:"Pedido",cell:o=>o.externalId??o.id},
             {head:"Autor",cell:o=>o.authorName??"Sem identificação"},
             {head:"Produto",cell:o=>o.productName??"-"},
+            {head:"Logística",cell:o=>o.logisticsType?LOGISTICS[o.logisticsType]:"-"},
+            {head:"Previsão",cell:o=>orderEta(o,categoryOf(o.shipping))?.text??"-"},
             {head:"Pago em",cell:o=>fmtDate(o.paidAt)},
             ...(query.preset==="returned"?[
               {head:"Devolução",cell:(o:OrderRowT)=>o.returnId??"-"},
@@ -428,6 +498,10 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
   const [noEmail,setNoEmail]=useState(false);
   const [noNumber,setNoNumber]=useState(false);
   const [deliveryMode,setDeliveryMode]=useState<"delivery"|"pickup">("delivery");
+  const [logistics,setLogistics]=useState<"transportadora"|"correios">("transportadora");
+  const [days,setDays]=useState("");
+  const daysN=days?Number(days):undefined;
+  const daysOk=daysN===undefined || (Number.isInteger(daysN) && daysN>=1 && daysN<=90);
   const [files,setFiles]=useState<File[]>([]);
   const fileErrors=files.map(fileProblem).filter(Boolean) as string[];
   // uploaded: anexos que já subiram para o pedido desta intenção; reenviar após falha manda só os que faltam.
@@ -438,7 +512,7 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
   const plan = cat.data?.plans.find((p) => p.id === f.planId);
   return (
     <form onSubmit={(e) => { e.preventDefault(); act.run(async () => {
-      const body = {afterPay,scheduledFor:f.scheduledFor || undefined,externalId:f.externalId || undefined, planId: f.planId, affiliateId: f.affiliateId || undefined, totalCents: total ?? undefined,
+      const body = {logisticsType:deliveryMode==="pickup"?"correios" as const:logistics,deliveryDays:daysN,afterPay,scheduledFor:f.scheduledFor || undefined,externalId:f.externalId || undefined, planId: f.planId, affiliateId: f.affiliateId || undefined, totalCents: total ?? undefined,
         customer: { name: f.name, cpf: f.cpf || undefined, phone: f.phone || undefined, email: noEmail ? undefined : f.email || undefined,
           address: { zip: f.zip, uf: f.uf.toUpperCase(), city: f.city, street: f.street, number: noNumber ? "S/N" : f.number, district: f.district, complement: f.complement, deliveryMode } } };
       const snapshot=JSON.stringify(body);
@@ -483,6 +557,8 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
 
         <h3 className="form-section">Envio e pagamento</h3>
         <Field label="Agendamento" hint="A baixa do estoque acontece na liberação do pedido."><Input type="date" value={f.scheduledFor} onChange={set("scheduledFor")}/></Field>
+        <Field label="Logística" hint={deliveryMode==="pickup"?"Retirada nos Correios usa logística Correios.":undefined}><Select value={deliveryMode==="pickup"?"correios":logistics} disabled={deliveryMode==="pickup"} onChange={e=>setLogistics(e.target.value as "transportadora"|"correios")}><option value="transportadora">Transportadora</option><option value="correios">Correios</option></Select></Field>
+        <Field label="Prazo de entrega (dias)" hint="Vazio = prazo padrão do projeto para a logística." error={daysOk?null:"Informe de 1 a 90 dias."}><Input type="number" min={1} max={90} inputMode="numeric" value={days} onChange={e=>setDays(e.target.value)}/></Field>
         <label className="check" title="Desativado, o pedido é antecipado e entra em Aguardando Pagamento."><input type="checkbox" checked={afterPay} onChange={(e) => setAfterPay(e.target.checked)} /> After pay (pagamento na entrega)</label>
         {!afterPay && <Notice>Pedido antecipado: entra como Aguardando Pagamento.</Notice>}
         <Field label="Referência externa"><Input maxLength={120} value={f.externalId} onChange={set("externalId")}/></Field>
@@ -494,7 +570,7 @@ function NewOrder({ api, onDone }: { api: PageProps["api"]; onDone: () => void }
         {files.length > 0 && <small>{files.map((x) => x.name).join(" · ")}</small>}
       </div>
       {cat.error && <Notice kind="error">{cat.error}</Notice>}
-      <Button type="submit" disabled={!f.planId || act.busy || (!!f.cpf && !isValidCpf(f.cpf)) || (f.total !== "" && total === null) || fileErrors.length > 0 || files.length > MAX_ATTACHMENTS}>Cadastrar pedido</Button><ActionMsg msg={act.msg} />
+      <Button type="submit" disabled={!f.planId || act.busy || !daysOk || (!!f.cpf && !isValidCpf(f.cpf)) || (f.total !== "" && total === null) || fileErrors.length > 0 || files.length > MAX_ATTACHMENTS}>Cadastrar pedido</Button><ActionMsg msg={act.msg} />
     </form>
   );
 }
@@ -530,7 +606,10 @@ function OrderPanel({ api, id, caps, onClose, onChanged }: { api: PageProps["api
         {can("orders.edit") && (tagsText===null?<Button kind="secondary" onClick={()=>setTagsText(o.tags.join(", "))}>Gerenciar tags</Button>:
           <form onSubmit={e=>{e.preventDefault();act.run(async()=>{try{await api.updateTags(id,tagsText.split(",").map(t=>t.trim()).filter(Boolean),o.tags);}finally{refresh();}setTagsText(null);},"Tags salvas.");}}>
           <Field label="Tags separadas por vírgula"><Input value={tagsText} onChange={e=>setTagsText(e.target.value)}/></Field><Button busy={act.busy}>Salvar tags</Button></form>)}
-        <h3>Pedido</h3><p>{o.externalId??o.id} · {formatBrl(o.totalCents)} · {o.afterPay?"Pós-pago":"Antecipado"} {o.scheduledFor && "· Liberação em "+o.scheduledFor.split("-").reverse().join("/")}</p>
+        <h3>Pedido</h3><p>{o.externalId??o.id} · {formatBrl(o.totalCents)} · {o.afterPay?"Pós-pago":"Antecipado"} {o.scheduledFor && "· Liberação em "+o.scheduledFor.split("-").reverse().join("/")}{o.logisticsType && ` · ${LOGISTICS[o.logisticsType]}`}</p>
+        {(() => { if (!o.dispatchDate || !o.deliveryDays) return null; const [y,m,dd]=o.dispatchDate.split("-").map(Number); const eta=new Date(Date.UTC(y!,m!-1,dd!+o.deliveryDays)).toISOString().slice(0,10);
+          const e = orderEta({ dispatchDate: o.dispatchDate, etaDate: eta, deliveryDays: o.deliveryDays, deliveredAt: o.deliveredAt }, categoryOf(o.shipping));
+          return e && <p><span className="order-eta" data-tone={e.tone}>{e.text}</span> <small>{e.detail}</small></p>; })()}
         <p>Plataforma <Badge>{label("platform", o.platform)}</Badge> Pagamento <Badge>{label("payment", o.payment)}</Badge> Transporte <Badge>{label("shipping", o.shipping)}</Badge> {o.releasedAt ? <Badge tone="ok">Estoque liberado</Badge> : <Badge tone="warn">Estoque não liberado</Badge>}</p>
         <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap", marginBottom: "var(--space-3)" }}>
           {can("orders.edit") && !o.releasedAt && o.platform !== "em_analise" && <Button busy={act.busy} onClick={() => act.run(async () => { await api.releaseOrder(id); refresh(); }, "Estoque liberado.")}>Liberar estoque</Button>}

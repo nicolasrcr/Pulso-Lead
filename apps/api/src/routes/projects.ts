@@ -46,6 +46,15 @@ export function registerProjectRoutes(app: FastifyInstance, pool: pg.Pool, authe
     return reply.code(204).send();
   });
 
+  // Prazo padrão de entrega (dias corridos) por tipo de logística, base da previsão de chegada no Kanban. Só admin; o banco audita.
+  app.put<{Params:{id:string};Body:{transportadora:number;correios:number}}>("/v1/projects/:id/delivery-days",{preHandler:authenticate},async(req,reply)=>{
+    const {id}=req.params, t=req.body?.transportadora, co=req.body?.correios;
+    if(!req.projectId || req.projectId!==id) return reply.code(400).send({error:"invalid_project_id"});
+    if(![t,co].every(d=>Number.isInteger(d) && d>=1 && d<=90)) return reply.code(400).send({error:"invalid_days"});
+    await tx(pool,{userId:req.userId!,projectId:id},async c=>{await c.query("select app.set_delivery_days($1,$2,$3)",[id,t,co]);});
+    return reply.code(204).send();
+  });
+
   // Equipe do projeto: exige users.manage NO PROJETO (checado no servidor) e o RLS filtra as linhas.
   app.get<{ Params: { id: string } }>("/v1/projects/:id/members", { preHandler: authenticate }, async (req, reply) => {
     const { id } = req.params;

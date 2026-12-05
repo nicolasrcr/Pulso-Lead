@@ -101,22 +101,34 @@
   background: color-mix(in srgb, var(--color-link) 5%, var(--color-surface));
 }
 
-.side-links { display: grid; gap: var(--space-1); }
+/* Menu lateral escuro (padrão visual do cliente, 05/12/2026): marinho, ícone + rótulo em linha, item ativo em esmeralda. */
+.shell > .side { background: var(--color-sidebar); color: var(--color-onSidebar); border-color: transparent; }
+.side .brand { display: flex; align-items: center; gap: var(--space-2); color: var(--color-onSidebar); }
+.side .brand strong { display: block; font-size: 1.2rem; letter-spacing: -.03em; color: #FFFFFF; }
+.side .brand small { display: block; font-size: .6875rem; font-weight: 500; letter-spacing: 0; color: var(--color-sidebarMuted); }
+.brand-mark { flex-shrink: 0; }
+.side-links { display: grid; gap: 2px; }
 .side-links button {
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text);
-  text-align: start;
-  padding: var(--space-2) var(--space-3);
-  cursor: pointer;
+  display: flex; align-items: center; gap: var(--space-3);
+  border: 0; border-radius: var(--radius-md);
+  background: transparent; color: var(--color-onSidebar);
+  text-align: start; padding: var(--space-2) var(--space-3);
+  cursor: pointer; font-size: .9375rem; line-height: 1.25;
 }
-.side-links button:hover { background: var(--color-background); }
-.side-links button[aria-current="page"] {
-  background: color-mix(in srgb, var(--color-link) 12%, var(--color-surface));
-  border-inline-start-color: var(--color-link);
-  color: var(--color-link);
-  font-weight: 650;
+.side-links button:hover { background: color-mix(in srgb, var(--color-onSidebar) 9%, transparent); color: #FFFFFF; }
+.side-links button[aria-current="page"] { background: var(--color-sidebarActive); color: #FFFFFF; font-weight: 650; box-shadow: 0 4px 14px color-mix(in srgb, var(--color-sidebarActive) 35%, transparent); }
+.side-links button:focus-visible { outline-color: var(--color-accent); }
+.nav-icon-wrap { position: relative; display: inline-grid; flex-shrink: 0; }
+.nav-icon { display: block; }
+.nav-dot { position: absolute; inset-block-start: -6px; inset-inline-end: -10px; min-inline-size: 16px; padding: 0 4px; border-radius: 999px;
+  background: var(--color-danger); color: #FFFFFF; font-size: .625rem; font-weight: 700; line-height: 16px; text-align: center; }
+.nav-label { overflow-wrap: anywhere; }
+.side .side-account { border-top-color: color-mix(in srgb, var(--color-onSidebar) 16%, transparent); }
+.side .side-account, .side .ui-field > span, .side summary { color: var(--color-sidebarMuted); }
+.side .side-account p { color: var(--color-onSidebar); }
+.side .menu-toggle { color: var(--color-onSidebar); background: transparent; border-color: var(--color-sidebarMuted); }
+@media (min-width: 768px) {
+  .shell > .side { width: 248px; position: sticky; top: 0; align-self: flex-start; max-block-size: 100dvh; overflow-y: auto; }
 }
 .side-account {
   margin-top: var(--space-4);
