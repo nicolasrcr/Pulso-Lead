@@ -115,7 +115,7 @@ export function Pedidos({ api, projectId, caps, me, returnsOnly = false, excepti
       }
     >
       {exceptions && <OverdueDays api={api} projectId={projectId} me={me} admin={admin} />}
-      {!exceptions && !returnsOnly && admin && <DeliveryDays api={api} projectId={projectId} me={me} />}
+      {!exceptions && !returnsOnly && admin && <DeliveryDays api={api} projectId={projectId} me={me} onSaved={() => refresh((v) => v + 1)} />}
       {creating && (
         <NewOrder
           api={api}
@@ -290,7 +290,7 @@ function Avatar({ name, url }: { name?: string | null; url?: string | null }) {
 }
 
 /** Prazo padrão de entrega por logística (base da previsão de chegada dos cartões). Só admin. */
-function DeliveryDays({ api, projectId, me }: { api: PageProps["api"]; projectId: string; me: PageProps["me"] }) {
+function DeliveryDays({ api, projectId, me, onSaved }: { api: PageProps["api"]; projectId: string; me: PageProps["me"]; onSaved: () => void }) {
   const current = me.projects.find((p) => p.id === projectId)?.deliveryDays ?? { transportadora: 7, correios: 10 };
   const [t, setT] = useState(String(current.transportadora));
   const [c, setC] = useState(String(current.correios));
@@ -302,7 +302,8 @@ function DeliveryDays({ api, projectId, me }: { api: PageProps["api"]; projectId
       <form className="order-tools" onSubmit={(e) => { e.preventDefault(); act.run(async () => {
         await api.setDeliveryDays(projectId, { transportadora: Number(t), correios: Number(c) });
         window.dispatchEvent(new Event("pulso:project-settings"));
-      }, "Prazos salvos. A previsão dos cartões já usa os novos valores."); }}>
+        onSaved();
+      }, "Prazos salvos. A previsão dos cartões foi recalculada."); }}>
         <Field label="Transportadora (dias)" error={ok(t) ? null : "De 1 a 90 dias."}><Input type="number" min={1} max={90} inputMode="numeric" value={t} onChange={(e) => setT(e.target.value)} style={{ maxWidth: "8rem" }} /></Field>
         <Field label="Correios (dias)" error={ok(c) ? null : "De 1 a 90 dias."}><Input type="number" min={1} max={90} inputMode="numeric" value={c} onChange={(e) => setC(e.target.value)} style={{ maxWidth: "8rem" }} /></Field>
         <Button kind="secondary" busy={act.busy} disabled={!ok(t) || !ok(c) || (Number(t) === current.transportadora && Number(c) === current.correios)}>Salvar prazos</Button>

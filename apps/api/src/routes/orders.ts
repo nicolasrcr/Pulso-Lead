@@ -286,7 +286,9 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
         cents[k] = (cents[k] ?? 0) + Number(r.cents);
       }
       // Carimbo do recorte: muda quando um pedido entra, sai ou muda de status. O front compara para atualizar ao vivo.
-      const stamp = createHash("sha256").update(rows.map((r) => `${r.platform}|${r.shipping}|${r.payment}|${r.n}|${r.cents}|${r.touched}`).sort().join(";")).digest("hex").slice(0, 16);
+      // Inclui os prazos padrão do projeto: mudá-los altera a previsão dos cartões em outros quadros abertos.
+      const dd = (await c.query("select coalesce(settings->'delivery_days','{}'::jsonb)::text as d from projects where id=$1", [pid])).rows[0] as { d: string } | undefined;
+      const stamp = createHash("sha256").update((dd?.d ?? "") + "#" + rows.map((r) => `${r.platform}|${r.shipping}|${r.payment}|${r.n}|${r.cents}|${r.touched}`).sort().join(";")).digest("hex").slice(0, 16);
       return {
         total: rows.reduce((sum, r) => sum + r.n, 0),
         totalCents: rows.reduce((sum, r) => sum + Number(r.cents), 0),

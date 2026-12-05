@@ -8,8 +8,11 @@ alter table orders add column logistics_type text not null default 'transportado
 alter table orders add column delivery_days smallint check (delivery_days between 1 and 90);
 
 -- Pedidos já marcados como "Retirar nos Correios" passam a ser logística Correios.
+-- Como no 0027: o backfill não pode bater na trava de organização suspensa nem mexer em updated_at.
+alter table orders disable trigger user;
 update orders o set logistics_type = 'correios'
   from customers c where c.id = o.customer_id and c.address->>'deliveryMode' = 'pickup';
+alter table orders enable trigger user;
 
 create index orders_logistics_idx on orders (project_id, logistics_type);
 
