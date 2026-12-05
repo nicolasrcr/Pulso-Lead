@@ -1,10 +1,16 @@
-// Tokens da marca (BLUEPRINT D14): índigo preservado, com par claro/escuro.
-// Paleta final ainda a validar no Coolors (https://coolors.co/); trocar valores aqui não muda a API.
+// Tokens da marca — paleta "Enterprise Logistics & Technology" definida pelo cliente em 05/12/2026:
+// azul-marinho #0F172A (menu e identidade), esmeralda #059669 (ações), turquesa #14B8A6 (destaques),
+// cinza claro #F1F5F9 (fundo), branco (cards), cinza escuro #334155 (texto secundário), cinza borda #E2E8F0.
+// Proporção 60% neutros / 30% marinho / 10% esmeralda. Onde a cor do cliente não passa em WCAG AA como texto/botão,
+// usamos o tom imediatamente mais escuro da mesma família (brand #047857 em vez de #059669; anotado ao lado).
 export const tokens = {
   color: {
-    brand: "#4338CA", onBrand: "#FFFFFF", link: "#4338CA", surface: "#FFFFFF", background: "#F4F7FA",
-    text: "#0F172A", muted: "#4B5563", border: "#DCE4ED", control: "#7C8494",
-    success: "#047857", warning: "#B45309", danger: "#B91C1C", onDanger: "#FFFFFF",
+    brand: "#047857", /* esmeralda AA (#059669 dá 3,8:1 com branco) */ onBrand: "#FFFFFF", link: "#047857",
+    accent: "#14B8A6", emerald: "#059669",
+    surface: "#FFFFFF", background: "#F1F5F9",
+    text: "#0F172A", muted: "#334155", border: "#E2E8F0", control: "#64748B",
+    success: "#15803D", warning: "#B45309", danger: "#B91C1C", onDanger: "#FFFFFF",
+    sidebar: "#0F172A", onSidebar: "#E2E8F0", sidebarMuted: "#94A3B8", sidebarActive: "#047857",
   },
   font: { sans: "'Inter Variable', Inter, system-ui, sans-serif" },
   radius: { sm: "6px", md: "10px", lg: "16px" },
@@ -12,9 +18,12 @@ export const tokens = {
 } as const;
 
 export const darkColors: Record<keyof typeof tokens.color, string> = {
-  brand: "#4F46E5", onBrand: "#FFFFFF", link: "#A5B4FC", surface: "#111C2E", background: "#0B1220",
-  text: "#F3F4F6", muted: "#A7AFBD", border: "#26364C", control: "#6B7385",
-  success: "#34D399", warning: "#FBBF24", danger: "#F87171", onDanger: "#0F172A",
+  brand: "#047857", onBrand: "#FFFFFF", link: "#5EEAD4",
+  accent: "#2DD4BF", emerald: "#10B981",
+  surface: "#111C2E", background: "#0B1220",
+  text: "#F1F5F9", muted: "#A7B3C5", border: "#26364C", control: "#6B7A90",
+  success: "#4ADE80", warning: "#FBBF24", danger: "#F87171", onDanger: "#0F172A",
+  sidebar: "#0A0F1E", onSidebar: "#E2E8F0", sidebarMuted: "#94A3B8", sidebarActive: "#047857",
 };
 
 export function toCssVariables(t: typeof tokens): string {

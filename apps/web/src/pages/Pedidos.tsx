@@ -1,14 +1,17 @@
+import type React from "react";
 import { Satisfacao } from "./Satisfacao";
 import { fillEmpty, lookupNote, useCepLookup, useCnpjLookup } from "../lookup";
 import { useEffect, useRef, useState } from "react";
 import { isValidCpf } from "@pulso/domain";
 import { exceptionBuckets,posPagoV1 } from "@pulso/templates";
+import { readableOn } from "@pulso/ui";
 import { ApiError, type OrderDetail, OrderRow as OrderRowT } from "../api";
 import { formatBrl } from "../format";
 import { parseBrDateTimeLocal, parseMoneyToCents } from "../rules";
 import { ActionMsg, Badge, Button, Card, saveTextFile, Field, fmtDate, humanize, Input, Notice, Select, Table, useAction, useLoad } from "../ui";
 import { JtBadge } from "../jt";
-import { initials, orderEta } from "../eta";
+import { orderEta } from "../eta";
+import { Avatar } from "../avatar";
 import { ACCEPT, MAX_ATTACHMENTS, OrderAttachments, fileProblem } from "../attachments";
 import { UserError } from "../errors";
 import type { PageProps } from "./types";
@@ -17,6 +20,8 @@ const label = (axis: "platform" | "payment" | "shipping", key: string) => posPag
 const categoryOf = (key: string) => posPagoV1.axes.shipping.statuses.find((s) => s.key === key)?.category;
 const LOGISTICS = { transportadora: "Transportadora", correios: "Correios" } as const;
 const LIVE_MS = 10_000;
+/** Cor da coluna vem do template; o texto do cabeçalho é preto ou branco conforme o contraste. */
+export const colStyle = (color?: string) => (color ? ({ "--col": color, "--on-col": readableOn(color) } as React.CSSProperties) : undefined);
 const nextOf = (axis: "platform" | "payment", from: string) => posPagoV1.axes[axis].transitions.filter((t) => t.from === from).map((t) => t.to);
 
 export function Pedidos({ api, projectId, caps, me, returnsOnly = false, exceptions=false }: PageProps & { returnsOnly?: boolean;exceptions?:boolean }) {
@@ -279,16 +284,6 @@ function CardMenu({ api, caps, order, onOpen, onChanged }: { api: PageProps["api
   );
 }
 
-/** Avatar do vendedor: foto quando houver (https), senão as iniciais. */
-function Avatar({ name, url }: { name?: string | null; url?: string | null }) {
-  const [broken, setBroken] = useState(false);
-  return (
-    <span className="seller-avatar" title={name ? `Vendedor: ${name}` : "Vendedor não identificado"} aria-hidden="true">
-      {url && !broken ? <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : initials(name)}
-    </span>
-  );
-}
-
 /** Prazo padrão de entrega por logística (base da previsão de chegada dos cartões). Só admin. */
 function DeliveryDays({ api, projectId, me, onSaved }: { api: PageProps["api"]; projectId: string; me: PageProps["me"]; onSaved: () => void }) {
   const current = me.projects.find((p) => p.id === projectId)?.deliveryDays ?? { transportadora: 7, correios: 10 };
@@ -382,7 +377,7 @@ function OrderResults({
               const bucket = counts.find((c) => c.key === k.key);
               const total = bucket?.count;
               return (
-                <section key={k.key} aria-label={k.label}>
+                <section key={k.key} aria-label={k.label} style={colStyle((k as { color?: string }).color)}>
                   <h3>
                     <span className="col-title" title={k.label}><span>{k.label}</span> <span className="col-count">{total ?? "…"}</span></span>
                     <span className="col-sum" title={`Valor dos pedidos em ${k.label}`}>{bucket?.cents !== undefined ? formatBrl(bucket.cents) : "…"}</span>

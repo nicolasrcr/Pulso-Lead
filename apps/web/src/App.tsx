@@ -162,7 +162,13 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
     <div className="shell">
       <nav aria-label="Principal" className="side">
         <div className="side-head">
-          <p className="brand">Pulso-Lead</p>
+          <p className="brand">
+            <svg className="brand-mark" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" focusable="false">
+              <rect width="32" height="32" rx="8" fill="var(--color-emerald)" />
+              <path d="M5 17h6l3-7 4 13 3-6h6" fill="none" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span><strong>Pulso-Lead</strong><small>Logística | Vendas | Automação</small></span>
+          </p>
           <Button type="button" kind="secondary" className="menu-toggle" aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}>Menu</Button>
         </div>
         <div id="menu" className={menu ? "side-body open" : "side-body"}>

@@ -1,3 +1,4 @@
+import { darkColors, tokens } from "@pulso/ui";
 import { describe, it, expect } from "vitest";
 import worker, { accentColors, renderPage, safeColor, statusLabel } from "../src/worker.js";
 
@@ -23,8 +24,8 @@ describe("página pública de rastreio", () => {
   it("cor só aceita hex válido", () => {
     expect(safeColor("#abc")).toBe("#abc");
     expect(safeColor("#1A73E8")).toBe("#1A73E8");
-    expect(safeColor("red")).toBe("#4338CA");
-    expect(safeColor("#12")).toBe("#4338CA");
+    expect(safeColor("red")).toBe(tokens.color.brand);
+    expect(safeColor("#12")).toBe(tokens.color.brand);
   });
   it("status desconhecido vira texto humanizado, nunca código cru", () => {
     expect(statusLabel("entregue")).toBe("Entregue");
@@ -57,20 +58,20 @@ describe("cor da marca com contraste mínimo (3:1 para elementos de interface)",
   });
   it("cor clara demais para o fundo branco cai para o token no tema claro, mas serve no escuro", () => {
     const a = accentColors("#FFEB3B");
-    expect(a.light).toBe("#4338CA");
+    expect(a.light).toBe(tokens.color.brand);
     expect(a.dark).toBe("#FFEB3B");
   });
   it("cor escura demais para o fundo escuro cai para o token no tema escuro, mas serve no claro", () => {
     const a = accentColors("#0B1F3A");
     expect(a.light).toBe("#0B1F3A");
-    expect(a.dark).toBe("#A5B4FC");
+    expect(a.dark).toBe(darkColors.link);
   });
   it("valor inválido usa os tokens nos dois temas", () => {
-    expect(accentColors("vermelho")).toEqual({ light: "#4338CA", dark: "#A5B4FC" });
+    expect(accentColors("vermelho")).toEqual({ light: tokens.color.brand, dark: darkColors.link });
   });
   it("a página usa a variável --accent, não a cor crua", () => {
     const html = renderPage({ status: "enviado", trackingCode: "X1", history: [{ status: "enviado", at: "2026-12-01T12:00:00Z" }] }, { color: "#FFEB3B" });
-    expect(html).toContain("--accent:#4338CA");
+    expect(html).toContain("--accent:" + tokens.color.brand);
     expect(html).toContain("var(--accent)");
   });
 });

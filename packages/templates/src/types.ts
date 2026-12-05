@@ -2,13 +2,16 @@ export type Category = "initial" | "in_progress" | "success" | "failure" | "canc
 export interface StatusDef { key: string; label: string; category: Category }
 export interface Transition { from: string; to: string }
 export interface Axis { statuses: StatusDef[]; transitions: Transition[] }
-export interface KanbanBucket { key: string; label: string; match: string[] } // "eixo:status"
+export interface KanbanBucket { key: string; label: string; match: string[]; color?: string } // "eixo:status"; color = cor da coluna (hex)
+/** Coluna do Kanban de cobrança: o pedido está na coluna quando tem a tag `tag` (no máximo uma tag de cobrança por pedido). */
+export interface CollectionColumn { key: string; label: string; tag: string; color: string }
 export interface ActivityTemplate {
   key: string;
   version: number;
   label: string;
   axes: { platform: Axis; shipping: Axis; payment: Axis };
   kanban: KanbanBucket[];
+  collection?: CollectionColumn[];
   defaults: { overdueGraceDays: number };
 }
 
