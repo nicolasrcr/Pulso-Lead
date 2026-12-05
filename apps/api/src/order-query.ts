@@ -103,6 +103,7 @@ export function orderQuery(q: Record<string, string>, project: string, owner?: s
     operation: { affiliate: "o.affiliate_id is not null", internal: "o.affiliate_id is null" },
     paymentType: { after: "o.after_pay", pre: "not o.after_pay" },
     sync: { yes: "o.tracking_synced", no: "not o.tracking_synced" },
+    logistics: { transportadora: "o.logistics_type='transportadora'", correios: "o.logistics_type='correios'" },
   };
   for (const [key, values] of Object.entries(choices)) {
     if (!q[key]) continue;

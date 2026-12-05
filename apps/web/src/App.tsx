@@ -122,7 +122,7 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
   useEffect(() => {
     api.me().then((m) => { setMe(m); const remembered=sessionStorage.getItem("pulso.project"); const first = m.projects.find(p=>p.id===remembered)?.id??m.projects[0]?.id; if (first) { setProjectId(first); api.selectProject(first); } }).catch((e) => setError(errorText(e)));
   }, [api]);
-  useEffect(()=>{const reload=()=>{api.me().then(m=>setMe(previous=>previous?{...previous,projects:previous.projects.map(p=>m.projects.find(item=>item.id===p.id)??p)}:m)).catch(e=>setError(errorText(e)));}; window.addEventListener("pulso:project-settings",reload);return ()=>window.removeEventListener("pulso:project-settings",reload);},[api]);
+  useEffect(()=>{const reload=()=>{api.me().then(m=>setMe(previous=>previous?{...previous,user:m.user,projects:previous.projects.map(p=>m.projects.find(item=>item.id===p.id)??p)}:m)).catch(e=>setError(errorText(e)));}; window.addEventListener("pulso:project-settings",reload);return ()=>window.removeEventListener("pulso:project-settings",reload);},[api]);
   const [theme,setTheme]=useState(()=>localStorage.getItem("pulso.theme")??"system");
   const [density,setDensity]=useState(()=>normalizeDensity(localStorage.getItem("pulso.density")));
   useEffect(()=>{document.documentElement.dataset.density=density;localStorage.setItem("pulso.density",density);},[density]);
@@ -173,6 +173,7 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
           <label className="ui-field"><span>Densidade</span><select value={density} onChange={e=>setDensity(normalizeDensity(e.target.value))}><option value="comfortable">Confortável</option><option value="compact">Compacta</option></select></label>
           <label className="ui-field"><span>Tema</span><select value={theme} onChange={e=>setTheme(e.target.value)}><option value="system">Do dispositivo</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
           <p>{me.user.name}</p>
+          <MyAvatar api={api} current={me.user.avatarUrl ?? ""} />
           <Button kind="secondary" onClick={async () => { await api.logout().catch(() => undefined); onLogout(); }}>Sair</Button>
         </div>
         </div>
@@ -185,5 +186,24 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
         }}/> : <Page key={`${current}:${projectId}`} api={api} me={me} projectId={projectId} caps={caps} />}</Suspense> : null}
       </main>
     </div>
+  );
+}
+
+/** Foto do usuário: aparece como avatar do vendedor nos cartões do Kanban. */
+function MyAvatar({ api, current }: { api: ApiClient; current: string }) {
+  const [url, setUrl] = useState(current);
+  const [msg, setMsg] = useState<string | null>(null);
+  const valid = url === "" || (/^https:\/\/\S+$/.test(url) && url.length <= 500);
+  return (
+    <details>
+      <summary>Minha foto</summary>
+      <form onSubmit={async (e) => { e.preventDefault(); setMsg(null);
+        try { await api.setMyAvatar(url.trim() || null); window.dispatchEvent(new Event("pulso:project-settings")); setMsg("Foto salva."); }
+        catch { setMsg("Não foi possível salvar a foto."); } }}>
+        <label className="ui-field"><span>Endereço da imagem (https)</span><input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" /></label>
+        <Button kind="secondary" disabled={!valid || url === current}>Salvar foto</Button>
+        {msg && <small role="status">{msg}</small>}
+      </form>
+    </details>
   );
 }

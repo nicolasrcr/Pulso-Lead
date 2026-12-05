@@ -16,6 +16,7 @@ const str = (v: unknown, max = 120) => typeof v === "string" && v.trim().length 
 
 interface CreateBody {
   planId?: string; affiliateId?: string; externalId?: string; afterPay?: boolean; scheduledFor?: string; totalCents?: number;
+  logisticsType?: string; deliveryDays?: number;
   customer?: { name?: string; cpf?: string; phone?: string; email?: string; address?: Record<string, unknown> };
 }
 
@@ -49,6 +50,10 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
     // Modo de envio (referência V2): entrega no endereço (padrão) ou retirada pelo cliente numa agência.
     const addr = cu.address ?? {};
     if (addr.deliveryMode !== undefined && addr.deliveryMode !== "delivery" && addr.deliveryMode !== "pickup") return reply.code(400).send({ error: "invalid_delivery_mode" });
+    // Tipo de logística: retirada nos Correios implica Correios; senão o informado (padrão transportadora).
+    if (b.logisticsType !== undefined && b.logisticsType !== "transportadora" && b.logisticsType !== "correios") return reply.code(400).send({ error: "invalid_logistics" });
+    if (b.deliveryDays !== undefined && !(Number.isInteger(b.deliveryDays) && b.deliveryDays >= 1 && b.deliveryDays <= 90)) return reply.code(400).send({ error: "invalid_delivery_days" });
+    const logistics = addr.deliveryMode === "pickup" ? "correios" : (b.logisticsType ?? "transportadora");
     if (addr.number !== undefined && !(typeof addr.number === "string" && addr.number.length <= 20)) return reply.code(400).send({ error: "invalid_address" });
     const out = await tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
       const g = await granteeIn(c, req.userId!, pid);
@@ -70,6 +75,7 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
       const r = (await c.query("select app.create_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,'created',null) as r", [
         pid, b.planId, b.affiliateId ?? null, JSON.stringify(customer), cu.cpf ? vault.encrypt(cu.cpf) : null,
         b.totalCents ?? plan.price_cents, b.afterPay ?? true, b.scheduledFor ?? null, b.externalId ?? null])).rows[0] as { r: { id: string; created: boolean; volume: unknown } };
+      if (r.r.created) await c.query("update orders set logistics_type=$2, delivery_days=$3 where id=$1", [r.r.id, logistics, b.deliveryDays ?? null]);
       if (key) await c.query("update order_requests set result=$4 where project_id=$1 and user_id=$2 and request_key=$3",[pid,req.userId,key,r.r]);
       return r.r;
     });
@@ -91,6 +97,7 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
       need(g, "orders.read_all", "orders.create", "orders.edit", "dashboard.own", "reports.read", "dashboard.full");
       const template = await templateOf(c, pid);
       const t = q.board==="exceptions"?{...template,kanban:exceptionBuckets}:template;
+      const dd = (await c.query("select coalesce((settings->'delivery_days'->>'transportadora')::int,7) as t, coalesce((settings->'delivery_days'->>'correios')::int,10) as c from projects where id=$1",[pid])).rows[0] as {t:number;c:number};
       const filter = orderQuery(q, pid, can(g, "orders.read_all") ? undefined : req.userId);
       const { params, bind } = filter;
       const scope = createHash("sha256")
@@ -116,8 +123,16 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
         ret.qty_discarded as "qtyDiscarded",ret.created_at as "returnedAt",ret.id as "returnId",
         case when not pr.private or ${bind(can(g, "products.private.read") || can(g, "products.manage"))} then pr.name end as "productName",
         case when not pr.private or ${bind(can(g, "products.private.read") || can(g, "products.manage"))} then pl.name end as "planName", o.tracking_synced as "trackingSynced", o.tracking_synced_at as "trackingSyncedAt",
-        s.platform_status as platform,s.shipping_status as shipping,s.payment_status as payment
-        ${orderJoins} left join app_users author on author.id=o.created_by left join order_returns ret on ret.order_id=o.id where ${where} order by o.created_at desc,o.id desc limit ${bind(limit + 1)}`;
+        s.platform_status as platform,s.shipping_status as shipping,s.payment_status as payment,
+        o.logistics_type as "logisticsType",o.scheduled_for::text as "scheduledFor",s.delivered_at as "deliveredAt",
+        coalesce(o.delivery_days, case o.logistics_type when 'correios' then ${bind(dd.c)}::int else ${bind(dd.t)}::int end) as "deliveryDays",
+        coalesce(o.scheduled_for,(o.created_at at time zone 'America/Sao_Paulo')::date)::text as "dispatchDate",
+        (coalesce(o.scheduled_for,(o.created_at at time zone 'America/Sao_Paulo')::date)
+          + coalesce(o.delivery_days, case o.logistics_type when 'correios' then ${bind(dd.c)}::int else ${bind(dd.t)}::int end))::text as "etaDate",
+        coalesce(af.name,author.name) as "sellerName",coalesce(afu.avatar_url,case when af.id is null then author.avatar_url end) as "sellerAvatar",
+        (af.id is not null) as "sellerIsAffiliate"
+        ${orderJoins} left join app_users author on author.id=o.created_by
+        left join affiliates af on af.id=o.affiliate_id left join app_users afu on afu.id=af.user_id left join order_returns ret on ret.order_id=o.id where ${where} order by o.created_at desc,o.id desc limit ${bind(limit + 1)}`;
       const fetched = (await c.query(sql, params)).rows as Record<string, any>[];
       const rows = fetched.slice(0, limit);
       const last = rows[rows.length - 1];
@@ -148,8 +163,12 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
       const o = (await c.query(
         `select o.id, o.created_by, o.total_cents as "totalCents", o.after_pay as "afterPay", o.released_at as "releasedAt", o.external_id as "externalId",o.scheduled_for::text as "scheduledFor",o.tags,o.tracking_code as "trackingCode",
                 c.name as "customerName", c.phone, c.email, c.address, c.cpf_encrypted,
-                s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, s.paid_at as "paidAt", s.delivered_at as "deliveredAt"
-           from orders o join order_status s on s.order_id = o.id left join customers c on c.id = o.customer_id where o.id = $1`, [req.params.id])).rows[0] as Record<string, any> | undefined;
+                s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, s.paid_at as "paidAt", s.delivered_at as "deliveredAt",
+                o.logistics_type as "logisticsType",
+                coalesce(o.delivery_days, case o.logistics_type when 'correios' then coalesce((p.settings->'delivery_days'->>'correios')::int,10)
+                  else coalesce((p.settings->'delivery_days'->>'transportadora')::int,7) end) as "deliveryDays",
+                coalesce(o.scheduled_for,(o.created_at at time zone 'America/Sao_Paulo')::date)::text as "dispatchDate"
+           from orders o join order_status s on s.order_id = o.id join projects p on p.id = o.project_id left join customers c on c.id = o.customer_id where o.id = $1`, [req.params.id])).rows[0] as Record<string, any> | undefined;
       if (!o || (!can(g, "orders.read_all") && o.created_by !== req.userId)) throw new HttpError(404, "not_found");
       const { cpf_encrypted, created_by, phone, ...rest } = o;
       const returned=(await c.query(`select r.created_at as "createdAt", r.qty_returned as restored,r.qty_discarded as discarded,
@@ -253,16 +272,26 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
       const filter = orderQuery(req.method === "POST" ? (req.body ?? {}) : req.query, pid, all ? undefined : req.userId);
       const rows = (
         await c.query(
-          `select s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, count(*)::int as n
+          `select s.platform_status as platform, s.shipping_status as shipping, s.payment_status as payment, count(*)::int as n,
+                  sum(o.total_cents)::bigint::text as cents, max(greatest(o.updated_at, s.updated_at))::text as touched
            ${orderJoinsFor(filter.where)} where ${filter.where} group by 1,2,3`,
           filter.params,
         )
-      ).rows as { platform: string; shipping: string; payment: string; n: number }[];
+      ).rows as { platform: string; shipping: string; payment: string; n: number; cents: string; touched: string }[];
       const counts: Record<string, number> = Object.fromEntries(t.kanban.map((k) => [k.key, 0]));
-      for (const r of rows) for (const k of deriveBuckets(t, r)) counts[k] = (counts[k] ?? 0) + r.n;
+      // Valor por coluna em centavos (bigint como texto no pg; Number é exato até 2^53 centavos).
+      const cents: Record<string, number> = Object.fromEntries(t.kanban.map((k) => [k.key, 0]));
+      for (const r of rows) for (const k of deriveBuckets(t, r)) {
+        counts[k] = (counts[k] ?? 0) + r.n;
+        cents[k] = (cents[k] ?? 0) + Number(r.cents);
+      }
+      // Carimbo do recorte: muda quando um pedido entra, sai ou muda de status. O front compara para atualizar ao vivo.
+      const stamp = createHash("sha256").update(rows.map((r) => `${r.platform}|${r.shipping}|${r.payment}|${r.n}|${r.cents}|${r.touched}`).sort().join(";")).digest("hex").slice(0, 16);
       return {
         total: rows.reduce((sum, r) => sum + r.n, 0),
-        buckets: t.kanban.map((k) => ({ key: k.key, label: k.label, count: counts[k.key] })),
+        totalCents: rows.reduce((sum, r) => sum + Number(r.cents), 0),
+        stamp,
+        buckets: t.kanban.map((k) => ({ key: k.key, label: k.label, count: counts[k.key], cents: cents[k.key] })),
       };
     });
   };
