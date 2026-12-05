@@ -407,7 +407,7 @@ function OrderResults({
                           : o.payment !== "sem_status" && <Badge tone={o.payment === "pago" ? "ok" : "muted"}>{label("payment", o.payment)}</Badge>}
                       </span>
                       {(() => { const eta = orderEta(o, categoryOf(o.shipping)); return eta && <span className="order-eta" data-tone={eta.tone} title={eta.detail}>{eta.text}</span>; })()}
-                      {o.tags?.length>0 && <small>{o.tags.join(" · ")}</small>}
+                      {o.tags?.length>0 && <span className="order-card-badges" aria-label="Tags">{o.tags.map(t=><Badge key={t} tone="warn">#{t}</Badge>)}</span>}
                       <small className="order-card-foot">
                         {o.trackingSynced ? "Rastreio atualizado em" : "Sem sincronização confirmada"}{" "}
                         {o.trackingSyncedAt && fmtDate(o.trackingSyncedAt)}

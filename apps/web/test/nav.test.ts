@@ -10,7 +10,7 @@ describe("menu por capability", () => {
   it("administrador vê tudo do projeto, menos o back-office", () => {
     const all = ["orders.read_all", "orders.edit", "orders.create", "products.manage", "users.manage", "reports.read", "dashboard.full"];
     const k = keys(all);
-    for (const p of ["painel", "pedidos", "leads", "catalogo", "estoque", "afiliados", "integracoes", "transportadora", "webhooks", "equipe", "importar", "exportar"] as PageKey[]) expect(k).toContain(p);
+    for (const p of ["painel", "pedidos", "tags", "leads", "catalogo", "estoque", "afiliados", "integracoes", "transportadora", "webhooks", "equipe", "importar", "exportar"] as PageKey[]) expect(k).toContain(p);
     expect(k).not.toContain("backoffice");
   });
   it("admin da plataforma vê o back-office mesmo sem projeto selecionado; sem projeto nada mais aparece", () => {

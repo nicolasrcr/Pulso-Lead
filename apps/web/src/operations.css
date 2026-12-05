@@ -101,22 +101,49 @@
   background: color-mix(in srgb, var(--color-link) 5%, var(--color-surface));
 }
 
-.side-links { display: grid; gap: var(--space-1); }
+/* Menu lateral em trilho: ícone sobre o rótulo, item ativo com barra na cor da marca (pedido do cliente, 05/12/2026). */
+.side-links { display: grid; gap: 2px; }
 .side-links button {
-  border: 1px solid transparent;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--color-text);
-  text-align: start;
-  padding: var(--space-2) var(--space-3);
+  color: var(--color-muted);
+  text-align: center;
+  padding: var(--space-2) var(--space-1);
   cursor: pointer;
+  font-size: .75rem;
+  line-height: 1.2;
 }
-.side-links button:hover { background: var(--color-background); }
+.side-links button:hover { background: var(--color-background); color: var(--color-text); }
 .side-links button[aria-current="page"] {
-  background: color-mix(in srgb, var(--color-link) 12%, var(--color-surface));
-  border-inline-start-color: var(--color-link);
-  color: var(--color-link);
-  font-weight: 650;
+  background: color-mix(in srgb, var(--color-brand) 8%, var(--color-surface));
+  color: var(--color-brand);
+  font-weight: 700;
+}
+.side-links button[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-start: calc(-1 * var(--space-3));
+  inline-size: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--color-brand);
+}
+.nav-icon-wrap { position: relative; display: inline-grid; }
+.nav-icon { display: block; }
+.nav-dot { position: absolute; inset-block-start: -6px; inset-inline-end: -10px; min-inline-size: 16px; padding: 0 4px; border-radius: 999px;
+  background: var(--color-danger); color: var(--color-surface); font-size: .625rem; font-weight: 700; line-height: 16px; text-align: center; }
+.nav-label { overflow-wrap: anywhere; }
+@media (min-width: 768px) {
+  .shell > .side { width: 150px; padding: var(--space-3); position: sticky; top: 0; align-self: flex-start; max-block-size: 100dvh; overflow-y: auto; }
+}
+@media (max-width: 767px) {
+  .side-links { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+  .side-links button[aria-current="page"]::before { inset-inline-start: 0; }
 }
 .side-account {
   margin-top: var(--space-4);

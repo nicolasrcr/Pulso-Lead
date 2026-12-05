@@ -7,6 +7,7 @@ import { visiblePages, type PageKey } from "./nav";
 import { normalizeDensity, shouldFocusSearch } from "./shortcuts";
 import { Button, Field, Input, Notice, PasswordInput } from "./ui";
 import { Painel } from "./pages/Painel";
+import { NavIcon } from "./icons";
 import type { PageProps } from "./pages/types";
 
 const store = {
@@ -97,6 +98,7 @@ const Leads = page(() => import("./pages/Leads"), "Leads");
 const Avisos=page(()=>import("./pages/Avisos"),"Avisos");
 const Frustracoes=lazy(async()=>({default:(await import("./pages/Pedidos")).Frustracoes}));
 const Devolucoes=lazy(async()=>({default:(await import("./pages/Pedidos")).Devolucoes}));
+const Tags = page(() => import("./pages/Tags"), "Tags");
 const Catalogo = page(() => import("./pages/Catalogo"), "Catalogo");
 const Estoque = page(() => import("./pages/Estoque"), "Estoque");
 const Afiliados = page(() => import("./pages/Afiliados"), "Afiliados");
@@ -109,7 +111,7 @@ const Exportar = page(() => import("./pages/Exportar"), "Exportar");
 const Backoffice = page(() => import("./pages/Backoffice"), "Backoffice");
 
 const PAGES: Record<PageKey, (p: PageProps) => ReactNode> = {
-  painel: (p) => <Painel api={p.api} projectId={p.projectId} caps={p.caps} />, pedidos: Pedidos, leads: Leads, avisos:Avisos,frustracoes:Frustracoes,devolucoes:Devolucoes, catalogo: Catalogo, estoque: Estoque, afiliados: Afiliados,
+  painel: (p) => <Painel api={p.api} projectId={p.projectId} caps={p.caps} />, pedidos: Pedidos, leads: Leads, avisos:Avisos,frustracoes:Frustracoes,devolucoes:Devolucoes,tags:Tags, catalogo: Catalogo, estoque: Estoque, afiliados: Afiliados,
   integracoes: Vendas, transportadora: Transportadora, webhooks: Webhooks, equipe: Equipe, importar: Importar, exportar: Exportar, backoffice: Backoffice,
 };
 
@@ -167,7 +169,10 @@ export function Shell({ api, onLogout }: { api: ApiClient; onLogout: () => void 
         {me.projects.length > 0 && <select className="project-switch" aria-label="Projeto" value={projectId} onChange={(e) => { history.replaceState(null,"",location.pathname+location.hash); sessionStorage.setItem("pulso.project",e.target.value); setProjectId(e.target.value); api.selectProject(e.target.value); }} style={{ width: "100%", marginBottom: "var(--space-3)",borderInlineStart:"5px solid "+(me.projects.find(p=>p.id===projectId)?.identity?.color??"var(--color-brand)") }}>
           {me.projects.map((p) => <option key={p.id} value={p.id}>{p.identity?.name??p.name}</option>)}</select>}
         <div className="side-links">
-          {pages.map((p) => <button key={p.key} type="button" onClick={() => go(p.key)} aria-current={p.key === current ? "page" : undefined}>{p.label}{p.key==="avisos" && urgent>0 && " · "+urgent+" urgente(s)"}</button>)}
+          {pages.map((p) => <button key={p.key} type="button" onClick={() => go(p.key)} aria-current={p.key === current ? "page" : undefined}>
+            <span className="nav-icon-wrap"><NavIcon page={p.key} />{p.key==="avisos" && urgent>0 && <span className="nav-dot" aria-hidden="true">{urgent}</span>}</span>
+            <span className="nav-label">{p.label}{p.key==="avisos" && urgent>0 && <span className="sr-only">{` · ${urgent} urgente(s)`}</span>}</span>
+          </button>)}
         </div>
         <div className="side-account">
           <label className="ui-field"><span>Densidade</span><select value={density} onChange={e=>setDensity(normalizeDensity(e.target.value))}><option value="comfortable">Confortável</option><option value="compact">Compacta</option></select></label>

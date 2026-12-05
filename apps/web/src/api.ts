@@ -109,6 +109,8 @@ export function createApiClient(o: ApiOptions) {
     deleteAttachment: (id: string) => call<void>("DELETE", `/v1/attachments/${id}`),
     setDeliveryDays: (projectId2: string, d: { transportadora: number; correios: number }) => call<void>("PUT", `/v1/projects/${projectId2}/delivery-days`, d),
     setMyAvatar: (url: string | null) => call<void>("PUT", "/v1/me/avatar", { url }),
+    tags: () => call<{ tags: TagSummary[] }>("GET", "/v1/tags"),
+    renameTag: (from: string, to: string | null) => call<{ orders: number }>("POST", "/v1/tags/rename", { from, to }),
     setOverdueDays: (projectId2: string, days: number) => call<void>("PUT", `/v1/projects/${projectId2}/overdue-days`, { days }),
     lookupCep: (cep: string) => call<Lookup<CepInfo>>("GET", `/v1/lookup/cep/${encodeURIComponent(cep)}`),
     lookupCnpj: (cnpj: string) => call<Lookup<CnpjInfo>>("GET", `/v1/lookup/cnpj/${encodeURIComponent(cnpj)}`),
@@ -212,6 +214,7 @@ export function createApiClient(o: ApiOptions) {
 export type ApiClient = ReturnType<typeof createApiClient>;
 
 export interface ShipmentWeight { weightGrams: number; lengthCm: number; widthCm: number; heightCm: number; receivedAt: string }
+export interface TagSummary { tag: string; orders: number; cents: number; paid: number; lastUsedAt: string }
 export type Logistics = "transportadora" | "correios";
 export interface KanbanCounts { total: number; totalCents?: number; stamp?: string; buckets: { key: string; label: string; count: number; cents?: number }[] }
 export interface OrderRow {logisticsType?:Logistics;scheduledFor?:string|null;dispatchDate?:string;etaDate?:string;deliveryDays?:number;deliveredAt?:string|null;sellerName?:string|null;sellerAvatar?:string|null;sellerIsAffiliate?:boolean;tags:string[];authorName?:string;paidAt?:string;trackingCode?:string;qtyReturned?:number;qtyDiscarded?:number;returnedAt?:string;returnId?:string; productName?:string; planName?:string; trackingSynced?:boolean; trackingSyncedAt?:string; id: string; externalId: string | null; totalCents: number; customerName: string | null; customerPhone: string | null; createdAt: string; platform: string; shipping: string; payment: string; releasedAt: string | null; buckets: string[] }

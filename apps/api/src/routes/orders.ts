@@ -260,6 +260,44 @@ export function registerOrderRoutes(app: FastifyInstance, pool: pg.Pool, authent
     });
   });
 
+  // Tags (menu "Tags"): visão consolidada das etiquetas dos pedidos visíveis, com quantidade e valor em centavos.
+  const TAG_OK = (t: unknown): t is string => typeof t === "string" && t.trim().length > 0 && t.length <= 50;
+  app.get("/v1/tags", { preHandler: authenticate }, async (req) => {
+    const pid = project(req);
+    return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
+      const g = await granteeIn(c, req.userId!, pid);
+      need(g, "orders.read_all", "orders.edit", "reports.read");
+      const all = can(g, "orders.read_all") || can(g, "reports.read");
+      const rows = (await c.query(
+        `select t.tag, count(*)::int as orders, sum(o.total_cents)::bigint::text as cents,
+                count(*) filter (where s.payment_status in ('pago','parcial'))::int as paid, max(o.created_at) as "lastUsedAt"
+           from orders o join order_status s on s.order_id = o.id cross join lateral unnest(o.tags) as t(tag)
+          where o.project_id = $1 and ($2 or o.created_by = $3)
+          group by t.tag order by count(*) desc, t.tag limit 500`, [pid, all, req.userId])).rows as { tag: string; orders: number; cents: string; paid: number; lastUsedAt: string }[];
+      return { tags: rows.map((r) => ({ ...r, cents: Number(r.cents) })) };
+    });
+  });
+  // Renomear/juntar ou remover uma tag em todos os pedidos do projeto. Exige orders.edit + orders.read_all (mexe em pedidos de todos).
+  app.post<{ Body: { from?: string; to?: string | null } }>("/v1/tags/rename", { preHandler: authenticate }, async (req) => {
+    const pid = project(req);
+    const from = req.body?.from, to = req.body?.to ?? null;
+    if (!TAG_OK(from) || (to !== null && !TAG_OK(to))) throw new HttpError(400, "invalid_tag");
+    const next = to === null ? null : to.trim();
+    if (next === from) throw new HttpError(400, "invalid_tag");
+    return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {
+      const g = await granteeIn(c, req.userId!, pid);
+      need(g, "orders.edit"); need(g, "orders.read_all");
+      // array_remove + append sem duplicar: renomear para uma tag que já existe no pedido junta as duas.
+      const r = await c.query(
+        `update orders set tags = case when $3::text is null or $3 = any(array_remove(tags, $2)) then array_remove(tags, $2)
+                                       else array_append(array_remove(tags, $2), $3) end
+          where project_id = $1 and $2 = any(tags) returning id`, [pid, from, next]);
+      const n = r.rows.length;
+      await audit(c, req.userId!, pid, next === null ? "tag.remove" : "tag.rename", "tag", undefined, { orders: n });
+      return { orders: n };
+    });
+  });
+
   const countOrders = async (req: import("fastify").FastifyRequest<FilterRoute>) => {
     const pid = project(req);
     return tx(pool, { userId: req.userId!, projectId: pid }, async (c) => {

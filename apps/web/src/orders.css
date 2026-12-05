@@ -174,3 +174,6 @@ form.order-tools .ui-field { flex: 1 1 17rem; }
 @keyframes live-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .live-dot::before { animation: none; } }
 .order-card .nowrap { white-space: nowrap; }
+.tag-link { all: unset; cursor: pointer; border-radius: 999px; }
+.tag-link:focus-visible { outline: 2px solid var(--color-link); outline-offset: 2px; }
+.tag-link:hover .ui-badge { --badge-color: var(--color-link); }

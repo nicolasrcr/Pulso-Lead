@@ -197,6 +197,21 @@ run("API — catálogo, estoque e pedidos (Postgres real, papel app_user)", () =
     expect((k.buckets as { cents: number }[]).some((x) => x.cents > 0)).toBe(true);
     expect((await post(boss, "/v1/kanban/search", { search: ref, logistics: "correios" })).json().totalCents).toBe(655);
   });
+  it("tags: resumo por tag, renomear juntando e remover", async () => {
+    const ref = uniq("tg"), A = `${ref}-a`, B = `${ref}-b`;
+    const o1 = (await post(boss, "/v1/orders", { planId: planA1, totalCents: 1000, customer: { name: "T1" } })).json().id as string;
+    const o2 = (await post(boss, "/v1/orders", { planId: planA1, totalCents: 500, customer: { name: "T2" } })).json().id as string;
+    for (const [id, tags] of [[o1, [A, B]], [o2, [A]]] as const)
+      expect((await app.inject({ method: "PATCH", url: `/v1/orders/${id}/tags`, headers: boss.headers, payload: { tags, previous: [] } })).statusCode).toBe(200);
+    const find = async (t: string) => ((await get(boss, "/v1/tags")).json().tags as { tag: string; orders: number; cents: number }[]).find((x) => x.tag === t);
+    expect(await find(A)).toMatchObject({ orders: 2, cents: 1500 });
+    expect((await post(op1, "/v1/tags/rename", { from: A, to: B })).statusCode).toBe(403);
+    expect((await post(boss, "/v1/tags/rename", { from: A, to: B })).json().orders).toBe(2);
+    expect(await find(A)).toBeUndefined();
+    expect(await find(B)).toMatchObject({ orders: 2 }); // o1 tinha as duas: virou uma só
+    expect((await post(boss, "/v1/tags/rename", { from: B, to: null })).json().orders).toBe(2);
+    expect(await find(B)).toBeUndefined();
+  });
   it("V2: criação idempotente, data civil e busca com contagem no escopo", async () => {
     const ref = uniq("v2"),
       h = { ...boss, headers: { ...boss.headers, "idempotency-key": crypto.randomUUID() } };
